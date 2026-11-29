@@ -521,7 +521,7 @@ Profiles() {
     for k, d in Map("board", 200, "menu", 350, "overlay", 5000, "close", 350)
         wait[k] := Integer(Setting("timing", k, d))
     Trace("Reading, CS2 " g.w "x" g.h " at " g.x "," g.y ", stretch " Round(kx, 3))
-    rows := ReadRows(g, p, s, sx, kx, wait)
+    rows := ReadRows(g, p, s, sx, kx, wait, &mine)
     total := 0
     for r in rows
         total += r != "|"
@@ -537,6 +537,11 @@ Profiles() {
             throw Error("stopped")
         }
         n++
+        if ry = mine {
+            links.Push("https://steamcommunity.com/profiles/" SubStr(Setting("cs2peek", "key"), 1, 17))
+            Trace("Player " n ": row " rx "," ry ", you")
+            continue
+        }
         Say("Reading player " n " of " total "…   Esc stops")
         HoldTab(true)
         Sleep wait["board"]
@@ -546,8 +551,8 @@ Profiles() {
         Sleep wait["menu"]
         b := OcrProfile(rx, ry, s, sx, n)
         if !b {
-            Sleep 300
-            b := OcrProfile(rx, ry, s, sx, n)
+            Sleep 250
+            b := OcrProfile(rx, ry, s, sx, n, true)
         }
         ; No Profile on the card (a bot, or the card didn't open): next player.
         if !b {
@@ -581,13 +586,14 @@ Profiles() {
         Send "+{Tab}"
         Sleep wait["close"]
     }
+    HoldTab(false)
     return links
 }
 
 ; The players' rows (screen y), so any team sizes work (1v1, 5v4, 9v9): each row is a band lighter than the panel beside
 ; it (a dead player's row isn't, but its cross is), plus the names OCR reads, plus the rows between two of those on the
 ; 23 px grid. "|" at the biggest gap, between the teams. The built-in or learned rows when nothing is found.
-ReadRows(g, p, s, sx, kx, wait) {
+ReadRows(g, p, s, sx, kx, wait, &mine) {
     X(fx) => Round(g.x + g.w / 2 + fx * g.h * kx)
     HoldTab(true)
     Sleep wait["board"] + 150
@@ -604,8 +610,7 @@ ReadRows(g, p, s, sx, kx, wait) {
     } catch as e {
         Trace("OCR failed: " e.Message)
     }
-    HoldTab(false)
-    Sleep wait["board"]
+    mine := 0
     list := ""
     for y in bands
         list .= y "`n"
@@ -639,6 +644,8 @@ ReadRows(g, p, s, sx, kx, wait) {
         full.Push(ys[A_Index + 1])
     }
     ys := full
+    ; Tab stays down: the first player's card opens on this same scoreboard.
+    mine := MyRow(X(-0.083), Round(80 * sx), ys, s)
     for y in ys {
         label := "?"
         for nm in names
@@ -666,20 +673,7 @@ ReadRows(g, p, s, sx, kx, wait) {
 ; left end (from 15 px). The scoreboard is see-through, so a row is told by being lighter than the panel beside it, whatever
 ; is behind.
 RowBands(x, y, w, h, s, sx) {
-    sdc := DllCall("GetDC", "Ptr", 0, "Ptr")
-    mdc := DllCall("CreateCompatibleDC", "Ptr", sdc, "Ptr")
-    hbm := DllCall("CreateCompatibleBitmap", "Ptr", sdc, "Int", w, "Int", h, "Ptr")
-    old := DllCall("SelectObject", "Ptr", mdc, "Ptr", hbm, "Ptr")
-    DllCall("BitBlt", "Ptr", mdc, "Int", 0, "Int", 0, "Int", w, "Int", h, "Ptr", sdc, "Int", x, "Int", y, "UInt", 0x40CC0020)
-    DllCall("SelectObject", "Ptr", mdc, "Ptr", old)
-    info := Buffer(40, 0)
-    NumPut("UInt", 40, info, 0), NumPut("Int", w, info, 4), NumPut("Int", -h, info, 8)
-    NumPut("UShort", 1, info, 12), NumPut("UShort", 32, info, 14)
-    bits := Buffer(w * h * 4)
-    DllCall("GetDIBits", "Ptr", sdc, "Ptr", hbm, "UInt", 0, "UInt", h, "Ptr", bits, "Ptr", info, "UInt", 0)
-    DllCall("DeleteObject", "Ptr", hbm)
-    DllCall("DeleteDC", "Ptr", mdc)
-    DllCall("ReleaseDC", "Ptr", 0, "Ptr", sdc)
+    bits := Grab(x, y, w, h)
     Lum(row, c1, c2) {
         sum := 0
         loop c2 - c1 {
@@ -704,6 +698,52 @@ RowBands(x, y, w, h, s, sx) {
     return ys
 }
 
+; The player's own row is tinted (blue for CT, gold for T), the others grey: the most coloured row, if clearly so. Its
+; card has other buttons and its profile is known from the key, so it isn't opened. 0 when none stands out.
+MyRow(x, w, ys, s) {
+    if ys.Length < 2
+        return 0
+    top := ys[1] - Round(6 * s), bits := Grab(x, top, w, ys[ys.Length] - top + 1)
+    sats := []
+    for y in ys {
+        r := 0, gr := 0, b := 0, o := (y - Round(6 * s) - top) * w * 4
+        loop w {
+            b += NumGet(bits, o, "UChar"), gr += NumGet(bits, o + 1, "UChar"), r += NumGet(bits, o + 2, "UChar"), o += 4
+        }
+        sats.Push((Max(r, gr, b) - Min(r, gr, b)) / w)
+    }
+    best := 1, second := 0
+    for v in sats
+        if v > sats[best]
+            best := A_Index
+    for v in sats
+        if A_Index != best && v > second
+            second := v
+    ; A dead player's row is dimmer: tint 22 against 12 for the next one, 42 against 13 alive.
+    found := sats[best] > 17 && sats[best] - second > 7
+    Trace("  own row: " (found ? ys[best] : "none") Format(" (tint {:.0f}, next {:.0f})", sats[best], second))
+    return found ? ys[best] : 0
+}
+
+; A part of the screen as 32-bit pixels, top row first (blue, green, red, unused).
+Grab(x, y, w, h) {
+    sdc := DllCall("GetDC", "Ptr", 0, "Ptr")
+    mdc := DllCall("CreateCompatibleDC", "Ptr", sdc, "Ptr")
+    hbm := DllCall("CreateCompatibleBitmap", "Ptr", sdc, "Int", w, "Int", h, "Ptr")
+    old := DllCall("SelectObject", "Ptr", mdc, "Ptr", hbm, "Ptr")
+    DllCall("BitBlt", "Ptr", mdc, "Int", 0, "Int", 0, "Int", w, "Int", h, "Ptr", sdc, "Int", x, "Int", y, "UInt", 0x40CC0020)
+    DllCall("SelectObject", "Ptr", mdc, "Ptr", old)
+    info := Buffer(40, 0)
+    NumPut("UInt", 40, info, 0), NumPut("Int", w, info, 4), NumPut("Int", -h, info, 8)
+    NumPut("UShort", 1, info, 12), NumPut("UShort", 32, info, 14)
+    bits := Buffer(w * h * 4)
+    DllCall("GetDIBits", "Ptr", sdc, "Ptr", hbm, "UInt", 0, "UInt", h, "Ptr", bits, "Ptr", info, "UInt", 0)
+    DllCall("DeleteObject", "Ptr", hbm)
+    DllCall("DeleteDC", "Ptr", mdc)
+    DllCall("ReleaseDC", "Ptr", 0, "Ptr", sdc)
+    return bits
+}
+
 ; Tab held like a finger does: the key repeats while it's down, and CS2 keeps the scoreboard open on that.
 HoldTab(on) {
     SetTimer TabRepeat, on ? 100 : 0
@@ -714,11 +754,14 @@ TabRepeat() => Send("{Tab down}")
 
 ; The card's Profile button. The card always opens at the same x for a click on the name column (Profile 68 px right of
 ; it), only its height changes (lower on cards with a Premier rating), so any word of the action row gives Profile's y:
-; OCR rarely reads "Profile" but always one of Message ("M e•age"), Send, 100, Report ("Repaat"); Commend sits 65 px lower.
-OcrProfile(cx, cy, s, sx, n := 0) {
-    x1 := Round(cx), y1 := Max(0, Round(cy - 260 * s))
-    w := Min(Round(420 * sx), A_ScreenWidth - x1), h := Min(Round(540 * s), A_ScreenHeight - y1)
-    try res := OCR.FromRect(x1, y1, w, h, { scale: 3 })
+; OCR rarely reads "Profile" but mostly Message ("M e•age"), Send or Report ("Repaat"); Commend and Copy Crosshair sit
+; 65 and 60 px lower (their x moves with a Kick button, not their y).
+OcrProfile(cx, cy, s, sx, n := 0, wide := false) {
+    ; Only the strip of Profile, Message and Send: OCR time grows with the area. OCR sometimes drops a card's buttons, so
+    ; the second try reads the whole card at another scale, which reads them differently.
+    x1 := Round(cx + (wide ? 0 : 40) * sx), y1 := Max(0, Round(cy - 260 * s))
+    w := Min(Round((wide ? 420 : 200) * sx), A_ScreenWidth - x1), h := Min(Round(540 * s), A_ScreenHeight - y1)
+    try res := OCR.FromRect(x1, y1, w, h, { scale: wide ? 2 : 3 })
     catch as e {
         Trace("OCR failed: " e.Message)
         return ""
@@ -726,10 +769,10 @@ OcrProfile(cx, cy, s, sx, n := 0) {
     Trace("  card " n " reads: " SubStr(RegExReplace(res.Text, "\s+", " "), 1, 200))
     px := Round(cx + 68 * sx)
     ; [word, distance above Profile]; an array, a Map would sort them.
-    for i, pair in [["i)^pr[o0]f", 0], ["i)^send$|^envo", 0], ["i)ssage|e\S?age$", 0], ["i)^rep[a-z]{2,4}$|^signal", 0], ["i)^c[o0]mmend|^recomm", 65]] {
+    for i, pair in [["i)^pr[o0]f", 0], ["i)^send$|^envo", 0], ["i)ssage|e\S?age$", 0], ["i)^rep[a-z]{2,4}$|^signal", 0], ["i)^c[o0]mmend|^recomm", 65], ["i)^c[oa0]py$", 60]] {
         for word in res.Words {
             ; Words left of the card are the scoreboard's.
-            if word.x > cx + 30 * sx && RegExMatch(word.Text, pair[1]) {
+            if word.x > cx + 30 * sx && (i > 1 || word.x < cx + 120 * sx) && RegExMatch(word.Text, pair[1]) {
                 Trace("  card " n ": Profile placed from " word.Text " at " Round(word.x) "," Round(word.y))
                 return { x: i = 1 ? Round(word.x + word.w / 2) : px, y: Round(word.y + word.h / 2 - pair[2] * s) }
             }
@@ -799,6 +842,7 @@ Lobby() {
     ShotsReset()
     try links := Profiles()
     catch {
+        HoldTab(false)
         busy := false
         Trace("Reading stopped")
         return Say("Stopped.", 3000)
