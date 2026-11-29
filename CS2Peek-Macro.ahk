@@ -7,10 +7,10 @@
 ;@Ahk2Exe-SetName CS2Peek Macro
 ;@Ahk2Exe-SetDescription CS2Peek Macro
 ;@Ahk2Exe-SetCopyright MIT License
-;@Ahk2Exe-SetVersion 1.6.0
+;@Ahk2Exe-SetVersion 1.7.0
 ;@Ahk2Exe-SetMainIcon cs2peek.ico
 
-VERSION := "1.6.0"
+VERSION := "1.7.0"
 SITE := "https://cs2peek.com"
 KEY_RE := "^7656119\d{10}\.[\w-]{22}$"
 DirCreate A_AppData "\CS2Peek"
@@ -474,10 +474,18 @@ Profiles() {
             Say("Reading player " links.Length + 1 " of " starts.Length * rows "…   Esc stops")
             Send "{Tab down}"
             Sleep wait["board"]
-            Click "Right"
-            Sleep wait["board"]
             ; Always the same spot on the name column, so the card opens centred on it.
             rx := Round(g.x + g.w / 2 + CARD_X * g.h * kx), ry := Round(g.y + y * g.h)
+            ; An empty slot (5v2, a player gone): no name, nothing to click.
+            if !PixelSearch(&nx, &ny, Round(rx - 120 * sx), Round(ry - 7 * s), Round(rx + 40 * sx), Round(ry + 7 * s), 0xFFFFFF, 110) {
+                Send "{Tab up}"
+                Trace("Player " links.Length + 1 ": empty row at " rx "," ry)
+                links.Push("-")
+                Sleep wait["board"]
+                continue
+            }
+            Click "Right"
+            Sleep wait["board"]
             Click rx, ry
             row := rx "," ry
             Sleep wait["menu"]
@@ -486,10 +494,16 @@ Profiles() {
                 Sleep 300
                 b := FindProfile(rx, ry, s, sx)
             }
-            ; Not found (the player's own card has other buttons): where it sits on most cards.
-            bx := b ? b.x : Round(rx - 129 * sx), by := b ? b.y : Round(ry + 66 * s)
-            Click bx, by
-            entry := bx "," by (b ? " found" : " guessed")
+            ; No row of buttons: a bot, or the player's own card (other buttons). Next row.
+            if !b {
+                Send "{Tab up}"
+                Trace("Player " links.Length + 1 ": row " row ", no Profile button on the card")
+                links.Push("-")
+                Sleep wait["board"]
+                continue
+            }
+            Click b.x, b.y
+            entry := b.x "," b.y
             start := A_TickCount
             copied := CopyUrl(g, p, wait["overlay"])
             Send "{Tab up}"
