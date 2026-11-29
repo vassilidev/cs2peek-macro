@@ -7,10 +7,10 @@
 ;@Ahk2Exe-SetName CS2Peek Macro
 ;@Ahk2Exe-SetDescription CS2Peek Macro
 ;@Ahk2Exe-SetCopyright MIT License
-;@Ahk2Exe-SetVersion 1.3.0
+;@Ahk2Exe-SetVersion 1.3.1
 ;@Ahk2Exe-SetMainIcon cs2peek.ico
 
-VERSION := "1.3.0"
+VERSION := "1.3.1"
 SITE := "https://cs2peek.com"
 KEY_RE := "^7656119\d{10}\.[\w-]{22}$"
 DirCreate A_AppData "\CS2Peek"
@@ -242,10 +242,18 @@ In CS2, in any match (even Play → Practice with bots). Each click you make bee
 2.  LEFT-click “Steam profile” in the menu: the Steam overlay opens.
 3.  LEFT-click the page address at the top of the overlay.
      No address bar? Right-click the page, then left-click “Copy Page URL”.
-4.  Close the overlay (Shift+Tab). Hold Tab, right-click, LEFT-click the 1st player of the top team.
-     From here only where you click counts: nothing opens on a bot, that's fine. Click in the middle of each row.
-5.  LEFT-click the 5th (last) player of the top team.
-6.  LEFT-click the 1st player of the bottom team.
+4.  Close the overlay (Shift+Tab). Hold Tab, right-click, then LEFT-click the NAME of player 1 of the top team.
+5.  LEFT-click the NAME of player 5 of the top team.
+6.  LEFT-click the NAME of player 1 of the bottom team.
+
+          Top team        player 1   ← step 4
+                                player 2
+                                player 3
+                                player 4
+                                player 5   ← step 5
+          Bottom team    player 1   ← step 6
+
+From step 4, only where you click counts: nothing opens on a bot, that's fine.
 
 Click OK, then go to CS2: each step shows at the bottom of the screen. Later, F7 in CS2 does this again.
     )"
@@ -306,9 +314,9 @@ Record() {
         item := NextClick(g, "2/6   LEFT-click  Steam profile  in the menu")
         url := NextClick(g, "3/6   LEFT-click the page address at the top of the overlay`n(no address bar? right-click the page instead)", true)
         pick := url.right ? NextClick(g, "3/6   LEFT-click  Copy Page URL") : url
-        top := NextClick(g, "4/6   Close the overlay with Shift+Tab, then hold Tab and right-click`nLEFT-click the middle of the 1st row of the TOP team")
-        fifth := NextClick(g, "5/6   LEFT-click the middle of the 5th (last) row of the TOP team")
-        bottom := NextClick(g, "6/6   LEFT-click the middle of the 1st row of the BOTTOM team")
+        top := NextClick(g, "4/6   Close the overlay with Shift+Tab, then hold Tab and right-click`nLEFT-click the NAME of player 1 of the TOP team (the first name at the top)")
+        fifth := NextClick(g, "5/6   LEFT-click the NAME of player 5 of the TOP team`n(the last name of the top team)")
+        bottom := NextClick(g, "6/6   LEFT-click the NAME of player 1 of the BOTTOM team`n(the first name of the bottom team)")
     } catch {
         busy := false
         Trace("Learning stopped")
