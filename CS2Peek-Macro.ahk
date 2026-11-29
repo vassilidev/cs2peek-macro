@@ -7,10 +7,10 @@
 ;@Ahk2Exe-SetName CS2Peek Macro
 ;@Ahk2Exe-SetDescription CS2Peek Macro
 ;@Ahk2Exe-SetCopyright MIT License
-;@Ahk2Exe-SetVersion 1.5.0
+;@Ahk2Exe-SetVersion 1.6.0
 ;@Ahk2Exe-SetMainIcon cs2peek.ico
 
-VERSION := "1.5.0"
+VERSION := "1.6.0"
 SITE := "https://cs2peek.com"
 KEY_RE := "^7656119\d{10}\.[\w-]{22}$"
 DirCreate A_AppData "\CS2Peek"
@@ -20,6 +20,9 @@ STARTUP := A_Startup "\CS2Peek Macro.lnk"
 ; CS2's scoreboard and the Steam overlay, measured on real screenshots (1280x960): the card a click opens is centred on
 ; the click, with Profile 129 px left of it and 66 px below; rows are 23 px apart. Kept relative to the game like learned
 ; positions, so F8 works without learning; F7 replaces them with the player's own.
+; Where rows are clicked: the name column, where the card opens centred on the click (near the scoreboard's edges it
+; doesn't follow the click any more).
+CARD_X := -0.10417
 DEFAULTS := Map("x", -0.17708, "menuX", -0.31146, "menuY", 0.06875, "urlX", 0.0625, "urlY", 0.09896, "copyMenu", 0, "copyX", 0.0625, "copyY", 0.09896, "top", 0.38229, "step", 0.02396, "bottom", 0.60625)
 ; busy: learning or reading the scoreboard, when Esc stops it.
 busy := false, stop := false
@@ -28,6 +31,7 @@ if Setting("screen", "top") != "" && Setting("screen", "learnedWith") = ""
     IniDelete INI, "screen"
 
 CoordMode "Mouse", "Screen"
+CoordMode "Pixel", "Screen"
 SendMode "Event"
 ; Games miss inputs sent faster than a frame.
 SetKeyDelay 20, 20
@@ -444,8 +448,11 @@ Record() {
 ; The Steam profile link of each scoreboard row, in order; "-" for a row without one (a bot, an empty slot).
 Profiles() {
     g := Game()
+    kx := Stretch(g)
     if Setting("screen", "top") = ""
-        g.k := Stretch(g)
+        g.k := kx
+    ; The card's sizes are in CS2's pixels at 960 high (s), and wider when stretched (sx).
+    s := g.h / 960, sx := s * kx
     p := Map()
     for k in ["x", "menuX", "menuY", "urlX", "urlY", "copyMenu", "copyX", "copyY", "top", "step", "bottom"]
         p[k] := Float(Setting("screen", k, DEFAULTS[k]))
@@ -469,9 +476,20 @@ Profiles() {
             Sleep wait["board"]
             Click "Right"
             Sleep wait["board"]
-            row := ClickAt(g, p["x"], y)
+            ; Always the same spot on the name column, so the card opens centred on it.
+            rx := Round(g.x + g.w / 2 + CARD_X * g.h * kx), ry := Round(g.y + y * g.h)
+            Click rx, ry
+            row := rx "," ry
             Sleep wait["menu"]
-            entry := ClickAt(g, p["menuX"], y + p["menuY"])
+            b := FindProfile(rx, ry, s, sx)
+            if !b {
+                Sleep 300
+                b := FindProfile(rx, ry, s, sx)
+            }
+            ; Not found (the player's own card has other buttons): where it sits on most cards.
+            bx := b ? b.x : Round(rx - 129 * sx), by := b ? b.y : Round(ry + 66 * s)
+            Click bx, by
+            entry := bx "," by (b ? " found" : " guessed")
             start := A_TickCount
             copied := CopyUrl(g, p, wait["overlay"])
             Send "{Tab up}"
@@ -516,6 +534,22 @@ CopyUrl(g, p, limit) {
         Sleep p["copyMenu"] ? 1200 : 200
     }
 }
+
+; The card's Profile button: the first of its row of white icons (Profile, Message, Send, …, Report, 71 and 257 px
+; apart). That row sits lower on the cards of players with a Premier rating, so it is searched below the click.
+FindProfile(cx, cy, s, sx) {
+    x := cx - 129 * sx, y := cy + 25 * s, bottom := cy + 240 * s
+    while y < bottom {
+        if !PixelSearch(&fx, &fy, Round(x - 8 * sx), Round(y), Round(x + 8 * sx), Round(bottom), 0xFFFFFF, 40)
+            return ""
+        if WhiteNear(fx + 71 * sx, fy, s) && WhiteNear(fx + 257 * sx, fy, s)
+            return { x: Round(fx + 4 * sx), y: Round(fy + 8 * s) }
+        y := fy + 1
+    }
+    return ""
+}
+
+WhiteNear(x, y, s) => PixelSearch(&px, &py, Round(x - 12 * s), Round(y - 10 * s), Round(x + 12 * s), Round(y + 10 * s), 0xFFFFFF, 40)
 
 Json(s) {
     out := ""
