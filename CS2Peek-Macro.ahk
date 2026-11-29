@@ -7,10 +7,10 @@
 ;@Ahk2Exe-SetName CS2Peek Macro
 ;@Ahk2Exe-SetDescription CS2Peek Macro
 ;@Ahk2Exe-SetCopyright MIT License
-;@Ahk2Exe-SetVersion 1.2.2
+;@Ahk2Exe-SetVersion 1.3.0
 ;@Ahk2Exe-SetMainIcon cs2peek.ico
 
-VERSION := "1.2.2"
+VERSION := "1.3.0"
 SITE := "https://cs2peek.com"
 KEY_RE := "^7656119\d{10}\.[\w-]{22}$"
 DirCreate A_AppData "\CS2Peek"
@@ -330,7 +330,7 @@ Profiles() {
     for k in ["x", "menuX", "menuY", "urlX", "urlY", "copyMenu", "copyX", "copyY", "top", "step", "bottom"]
         p[k] := Float(Setting("screen", k, 0))
     wait := Map()
-    for k, d in Map("board", 100, "menu", 150, "overlay", 600, "close", 200)
+    for k, d in Map("board", 200, "menu", 350, "overlay", 6000, "close", 600)
         wait[k] := Integer(Setting("timing", k, d))
     rows := Integer(Setting("cs2peek", "rows", 5))
     teams := Setting("cs2peek", "teams", "both")
@@ -352,19 +352,10 @@ Profiles() {
             row := ClickAt(g, p["x"], y)
             Sleep wait["menu"]
             entry := ClickAt(g, p["menuX"], y + p["menuY"])
-            Sleep wait["overlay"]
-            A_Clipboard := ""
-            if p["copyMenu"] {
-                ClickAt(g, p["urlX"], p["urlY"], "Right")
-                Sleep wait["menu"]
-                ClickAt(g, p["copyX"], p["copyY"])
-            } else {
-                ClickAt(g, p["urlX"], p["urlY"])
-                Send "^a^c"
-            }
+            start := A_TickCount
+            copied := CopyUrl(g, p, wait["overlay"])
             Send "{Tab up}"
-            copied := ClipWait(1) ? A_Clipboard : ""
-            Trace("Player " links.Length + 1 ": row " row ", menu " entry ", copied " (copied = "" ? "nothing" : SubStr(copied, 1, 80)))
+            Trace("Player " links.Length + 1 ": row " row ", menu " entry ", copied " (copied = "" ? "nothing" : SubStr(copied, 1, 80)) " after " A_TickCount - start " ms")
             ; No profile came up: no overlay to close either.
             if !RegExMatch(copied, "steamcommunity\.com/(?:id|profiles)/[\w-]+", &m) {
                 links.Push("-")
@@ -376,6 +367,31 @@ Profiles() {
         }
     }
     return links
+}
+
+; The Steam overlay opens in half a second or in two, depending on the PC and the page: the macro tries to copy the
+; profile's address until it works, up to `limit` ms, and moves on as soon as it has it.
+CopyUrl(g, p, limit) {
+    end := A_TickCount + limit
+    Sleep 400
+    loop {
+        A_Clipboard := ""
+        if p["copyMenu"] {
+            ClickAt(g, p["urlX"], p["urlY"], "Right")
+            Sleep 300
+            ClickAt(g, p["copyX"], p["copyY"])
+        } else {
+            ClickAt(g, p["urlX"], p["urlY"])
+            Sleep 80
+            Send "^a^c"
+        }
+        if ClipWait(0.4) && RegExMatch(A_Clipboard, "steamcommunity\.com/(?:id|profiles)/[\w-]+")
+            return A_Clipboard
+        if stop || A_TickCount > end
+            return ""
+        ; A right-click outside the overlay would toggle the scoreboard's mouse: that way waits longer between tries.
+        Sleep p["copyMenu"] ? 1200 : 200
+    }
 }
 
 Json(s) {
