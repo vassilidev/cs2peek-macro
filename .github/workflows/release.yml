@@ -38,6 +38,7 @@ jobs:
           $p = Start-Process -Wait -PassThru -FilePath ahk\AutoHotkey64.exe -ArgumentList '/ErrorStdOut /Validate CS2Peek-Macro.ahk' -RedirectStandardOutput check.txt -RedirectStandardError check-errors.txt
           Get-Content check.txt, check-errors.txt
           if ($p.ExitCode -ne 0) { throw "CS2Peek-Macro.ahk has an error" }
+          if ((Get-Content check.txt, check-errors.txt -Raw) -match '==>') { throw "CS2Peek-Macro.ahk has a warning" }
 
       - name: Build
         shell: pwsh
