@@ -19,7 +19,7 @@ Your whole CS2 lobby on [CS2Peek](https://cs2peek.com), every player on the righ
 | | |
 | :-- | :-- |
 | **1 · Run it** | A small window opens. Click **Connect with Steam**. |
-| **2 · Show it your scoreboard** | Six clicks in any match, once. The window tells you what to click. |
+| **2 · Show it your scoreboard** | Six clicks, once, in a match with other real players (a community server or Casual works). The window tells you what to click. |
 | **3 · Press F8 in warm-up** | Your lobby on [cs2peek.com/live](https://cs2peek.com/live), the game plan from the [CS2Peek bot](https://cs2peek.com/bot) in your Steam chat. |
 
 ## Why
