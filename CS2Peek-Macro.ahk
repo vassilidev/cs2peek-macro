@@ -4,31 +4,31 @@
 ; to cs2peek.com.
 #Requires AutoHotkey v2.0
 #SingleInstance Force
+; Windows' own text recognition (Descolada's OCR library, MIT): finds the scoreboard's names and the card's Profile word.
+#Include Lib\OCR.ahk
 ;@Ahk2Exe-SetName CS2Peek Macro
 ;@Ahk2Exe-SetDescription CS2Peek Macro
 ;@Ahk2Exe-SetCopyright MIT License
-;@Ahk2Exe-SetVersion 1.8.0
+;@Ahk2Exe-SetVersion 1.9.0
 ;@Ahk2Exe-SetMainIcon cs2peek.ico
 
-VERSION := "1.8.0"
+VERSION := "1.9.0"
 SITE := "https://cs2peek.com"
 KEY_RE := "^7656119\d{10}\.[\w-]{22}$"
 DirCreate A_AppData "\CS2Peek"
 INI := A_AppData "\CS2Peek\macro.ini"
 LOGFILE := A_AppData "\CS2Peek\debug.log"
-; A screenshot at each step of the last run, learning or debug session: Debug, shots.
+; A screenshot at each step of the last run, learning or click recording: Debug, shots.
 SHOTS := A_AppData "\CS2Peek\shots"
 shotCount := 0
 STARTUP := A_Startup "\CS2Peek Macro.lnk"
-; CS2's scoreboard and the Steam overlay, measured on real screenshots (1280x960): the card a click opens is centred on
-; the click, with Profile 129 px left of it and 66 px below; rows are 23 px apart. Kept relative to the game like learned
-; positions, so F8 works without learning; F7 replaces them with the player's own.
-; Where rows are clicked: the name column, where the card opens centred on the click (near the scoreboard's edges it
-; doesn't follow the click any more).
-CARD_X := -0.10417
+; CS2's scoreboard and the Steam overlay, measured on real screenshots (1280x960), relative to the game: x from its
+; centre and y from its top, in game heights. Rows are read by OCR; these are the fallback when nothing is read.
+; CARD_X: where rows are clicked, on the name column (the card opens just right of it); NAMES_X: where names start.
+CARD_X := -0.10417, NAMES_X := -0.23021
 DEFAULTS := Map("x", -0.17708, "menuX", -0.31146, "menuY", 0.06875, "urlX", 0.0625, "urlY", 0.09896, "copyMenu", 0, "copyX", 0.0625, "copyY", 0.09896, "top", 0.38229, "step", 0.02396, "bottom", 0.60625)
 ; busy: learning or reading the scoreboard, when Esc stops it.
-busy := false, stop := false
+busy := false, stop := false, recording := false
 ; Learnings from before 1.4.0 could come from the player's own card (other buttons): the measured defaults are better.
 if Setting("screen", "top") != "" && Setting("screen", "learnedWith") = ""
     IniDelete INI, "screen"
@@ -46,7 +46,7 @@ A_IconTip := "CS2Peek Macro: F8 in a CS2 warm-up"
 A_TrayMenu.Delete()
 A_TrayMenu.Add("Open CS2Peek Macro", (*) => win.Show())
 A_TrayMenu.Add("Show me my scoreboard again", (*) => Learn())
-A_TrayMenu.Add("Debug session", (*) => DebugSession())
+A_TrayMenu.Add("Record my clicks (debug)", (*) => StartRecording())
 A_TrayMenu.Add("Debug log", (*) => OpenLog())
 A_TrayMenu.Add()
 A_TrayMenu.Add("Quit", (*) => ExitApp())
@@ -70,8 +70,8 @@ lastRun := win.Add("Text", "xm y+8 w420 c666666", "")
 withWindows := win.Add("Checkbox", "xm y+12", "Open with Windows, in the tray next to the clock")
 withWindows.Value := FileExist(STARTUP) ? 1 : 0
 withWindows.OnEvent("Click", (ctrl, *) => OpenWithWindows(ctrl.Value))
-footer := win.Add("Link", "xm y+16", '<a href="https://cs2peek.com/live">Your lobby</a>     <a href="https://github.com/vassilidev/cs2peek-macro">How it works</a>     <a id="update">Check for updates</a>     Debug: <a id="debug">session</a> · <a id="log">log</a> · <a id="shots">shots</a>')
-footer.OnEvent("Click", (ctrl, id, href) => id = "log" ? OpenLog() : id = "update" ? Update(true) : id = "debug" ? DebugSession() : id = "shots" ? OpenShots() : Run(href))
+footer := win.Add("Link", "xm y+16", '<a href="https://cs2peek.com/live">Your lobby</a>     <a href="https://github.com/vassilidev/cs2peek-macro">How it works</a>     <a id="update">Check for updates</a>     Debug: <a id="record">record my clicks</a> · <a id="log">log</a> · <a id="shots">shots</a>')
+footer.OnEvent("Click", (ctrl, id, href) => id = "log" ? OpenLog() : id = "update" ? Update(true) : id = "record" ? StartRecording() : id = "shots" ? OpenShots() : Run(href))
 updateInfo := win.Add("Text", "xm y+6 w420 c999999", "v" VERSION)
 win.OnEvent("Close", (*) => (win.Hide(), TrayTip("Still here, next to the clock. F8 in a CS2 warm-up.", "CS2Peek Macro")))
 
@@ -93,6 +93,10 @@ if Setting("cs2peek", "askedStartup") = ""
 
 #HotIf busy
 Esc::Halt()
+#HotIf recording && WinActive("ahk_exe cs2.exe")
+~LButton::RecordClick("left")
+~RButton::RecordClick("right")
+F9::StopRecording()
 #HotIf WinActive("ahk_exe cs2.exe") && !busy
 F8::Lobby()
 F7::Record()
@@ -205,7 +209,7 @@ ShotsReset() {
 }
 
 ; The whole screen as a JPEG in the shots folder, named after the step, and its name in the log.
-Shot(name) {
+Shot(name, cx := "", cy := "") {
     static token := 0
     global shotCount
     if !token {
@@ -222,6 +226,16 @@ Shot(name) {
     hbm := DllCall("CreateCompatibleBitmap", "Ptr", sdc, "Int", w, "Int", h, "Ptr")
     old := DllCall("SelectObject", "Ptr", mdc, "Ptr", hbm, "Ptr")
     DllCall("BitBlt", "Ptr", mdc, "Int", 0, "Int", 0, "Int", w, "Int", h, "Ptr", sdc, "Int", 0, "Int", 0, "UInt", 0x40CC0020)
+    ; A red ring where the click was.
+    if cx != "" {
+        pen := DllCall("CreatePen", "Int", 0, "Int", 3, "UInt", 0x0000FF, "Ptr")
+        oldPen := DllCall("SelectObject", "Ptr", mdc, "Ptr", pen, "Ptr")
+        oldBrush := DllCall("SelectObject", "Ptr", mdc, "Ptr", DllCall("GetStockObject", "Int", 5, "Ptr"), "Ptr")
+        DllCall("Ellipse", "Ptr", mdc, "Int", cx - 14, "Int", cy - 14, "Int", cx + 14, "Int", cy + 14)
+        DllCall("SelectObject", "Ptr", mdc, "Ptr", oldPen)
+        DllCall("SelectObject", "Ptr", mdc, "Ptr", oldBrush)
+        DllCall("DeleteObject", "Ptr", pen)
+    }
     DllCall("SelectObject", "Ptr", mdc, "Ptr", old)
     bmp := 0
     DllCall("gdiplus\GdipCreateBitmapFromHBITMAP", "Ptr", hbm, "Ptr", 0, "Ptr*", &bmp)
@@ -327,62 +341,33 @@ WaitForGame() {
     Record()
 }
 
-; A guided session for a bug report: it logs this setup (Windows' resolution, the CS2 window, CS2's video settings) and
-; where each card and button really is, clicking names at both ends, on several rows and on the player's own card, with a
-; Steam screenshot (F12) of each card. Then Debug log.
-DebugSession() {
-    if MsgBox("In CS2, in a match with other real players: follow the steps at the bottom of the screen (13 clicks). Each click beeps, Esc stops. It also takes a Steam screenshot (F12) of each card.`n`nThen open Debug log in this window and send it, with the screenshots if you can.", "Debug session", "OKCancel Iconi") != "OK"
+; Debug: every click in CS2 is logged and followed by a screenshot with a red ring where it was, until F9. The player
+; does it by hand once, the log and the shots show where everything really is.
+StartRecording() {
+    if MsgBox("In CS2, do it by hand: open the scoreboard, click a player, Profile, the overlay's address, close it, the next player… Every click is logged with a screenshot. F9 stops.`n`nThen send Debug: log and the shots.", "Record my clicks", "OKCancel Iconi") != "OK"
         return
-    win.Hide()
-    SetTimer DebugWait, 250
-}
-
-DebugWait() {
-    if !WinActive("ahk_exe cs2.exe")
-        return
-    SetTimer DebugWait, 0
-    DebugRun()
-}
-
-DebugRun() {
-    global busy := true, stop := false
     ShotsReset()
-    g := Game()
-    Trace("=== Debug session, macro " VERSION)
-    Trace("Windows " A_ScreenWidth "x" A_ScreenHeight " at " A_ScreenDPI " dpi, CS2 client " g.w "x" g.h " at " g.x "," g.y ", style " Format("0x{:X}", WinGetStyle("ahk_exe cs2.exe")))
-    Trace("CS2 video: " VideoSettings())
-    reopen := "Close the overlay (Shift+Tab), hold Tab, right-click, then "
-    steps := [
-        "Hold Tab, right-click for the mouse, then LEFT-click the START (left end) of the NAME of player 1 of the TOP team",
-        "LEFT-click  Profile  on the card",
-        "LEFT-click the page address at the top of the overlay",
-        reopen "LEFT-click the END (right end) of the NAME of player 1 of the TOP team",
-        "LEFT-click  Profile  on the card",
-        reopen "LEFT-click the NAME of player 5 of the TOP team",
-        "LEFT-click  Profile  on the card",
-        reopen "LEFT-click the NAME of player 1 of the BOTTOM team",
-        "LEFT-click  Profile  on the card",
-        reopen "LEFT-click the NAME of player 5 of the BOTTOM team",
-        "LEFT-click  Profile  on the card",
-        reopen "LEFT-click YOUR own name",
-        "LEFT-click  Profile  on YOUR card",
-    ]
+    global recording := true
+    Trace("=== Recording clicks, macro " VERSION)
     try {
-        for i, step in steps {
-            NextClick(g, "Debug " i "/" steps.Length "   " step)
-            if InStr(step, "NAME") || InStr(step, "own name") {
-                Sleep 700
-                Send "{F12}"
-            }
-        }
-    } catch {
-        busy := false
-        Trace("=== Debug session stopped")
-        return Say("Debug session stopped.", 4000)
+        g := Game()
+        Trace("Windows " A_ScreenWidth "x" A_ScreenHeight " at " A_ScreenDPI " dpi, CS2 client " g.w "x" g.h " at " g.x "," g.y)
     }
-    busy := false
-    Trace("=== Debug session done")
-    Say("Debug session done: open CS2Peek Macro, Debug log, and send it.", 8000)
+    Trace("CS2 video: " VideoSettings())
+    win.Hide()
+    TrayTip "Recording your clicks in CS2. F9 stops.", "CS2Peek Macro"
+}
+
+RecordClick(button) {
+    MouseGetPos &x, &y
+    Trace("Click " button " at " x "," y)
+    SetTimer () => Shot("click-" button, x, y), -450
+}
+
+StopRecording() {
+    global recording := false
+    Trace("=== Recording stopped")
+    Say("Recording stopped. Send Debug: log and the shots.", 6000)
 }
 
 ; CS2's video settings (resolution, fullscreen, aspect) from Steam's userdata, for the debug log.
@@ -458,7 +443,7 @@ NextClick(g, step, rightOk := false) {
                 SoundBeep 1200, 60
                 Trace(step " -> " b " at " x "," y Format(" (relative {:.5f}, {:.5f})", (x - g.x - g.w / 2) / g.h, (y - g.y) / g.h))
                 Sleep 400
-                Shot("click")
+                Shot("click", x, y)
                 return { x: (x - g.x - g.w / 2) / g.h, y: (y - g.y) / g.h, right: b = "RButton" }
             }
         }
@@ -494,13 +479,14 @@ Record() {
     Say("Done!  Press Esc, then F8 in every warm-up.", 6000)
 }
 
-; The Steam profile link of each scoreboard row, in order; "-" for a row without one (a bot, an empty slot).
+; The Steam profile link of each player on the scoreboard, top team first, with "|" between the teams; "-" for a player
+; whose profile didn't come through (a bot, a card without Profile).
 Profiles() {
     g := Game()
     kx := Stretch(g)
     if Setting("screen", "top") = ""
         g.k := kx
-    ; The card's sizes are in CS2's pixels at 960 high (s), and wider when stretched (sx).
+    ; CS2's sizes are in its pixels at 960 high (s), and wider when stretched (sx).
     s := g.h / 960, sx := s * kx
     p := Map()
     for k in ["x", "menuX", "menuY", "urlX", "urlY", "copyMenu", "copyX", "copyY", "top", "step", "bottom"]
@@ -508,72 +494,133 @@ Profiles() {
     wait := Map()
     for k, d in Map("board", 200, "menu", 350, "overlay", 5000, "close", 600)
         wait[k] := Integer(Setting("timing", k, d))
-    rows := Integer(Setting("cs2peek", "rows", 5))
-    teams := Setting("cs2peek", "teams", "both")
-    starts := teams = "top" ? [p["top"]] : teams = "bottom" ? [p["bottom"]] : [p["top"], p["bottom"]]
-    Trace("Reading, CS2 " g.w "x" g.h " at " g.x "," g.y ", " (Setting("screen", "top") = "" ? "built-in positions, stretch " Round(g.k, 3) : "learned positions"))
-    links := []
-    for y0 in starts {
-        loop rows {
-            if stop {
-                Send "{Tab up}"
-                throw Error("stopped")
-            }
-            y := y0 + (A_Index - 1) * p["step"]
-            Say("Reading player " links.Length + 1 " of " starts.Length * rows "…   Esc stops")
-            Send "{Tab down}"
-            Sleep wait["board"]
-            ; Always the same spot on the name column, so the card opens centred on it.
-            rx := Round(g.x + g.w / 2 + CARD_X * g.h * kx), ry := Round(g.y + y * g.h)
-            ; An empty slot (5v2, a player gone): no name, nothing to click.
-            Shot("p" links.Length + 1 "-board")
-            if !PixelSearch(&nx, &ny, Round(rx - 120 * sx), Round(ry - 7 * s), Round(rx + 40 * sx), Round(ry + 7 * s), 0xFFFFFF, 110) {
-                Send "{Tab up}"
-                Trace("Player " links.Length + 1 ": empty row at " rx "," ry)
-                links.Push("-")
-                Sleep wait["board"]
-                continue
-            }
-            Click "Right"
-            Sleep wait["board"]
-            Click rx, ry
-            row := rx "," ry
-            Sleep wait["menu"]
-            Shot("p" links.Length + 1 "-card")
-            b := FindProfile(rx, ry, s, sx)
-            if !b {
-                Sleep 300
-                b := FindProfile(rx, ry, s, sx)
-            }
-            ; No row of buttons: a bot, or the player's own card (other buttons). Next row.
-            if !b {
-                Send "{Tab up}"
-                Trace("Player " links.Length + 1 ": row " row ", no Profile button on the card")
-                links.Push("-")
-                Sleep wait["board"]
-                continue
-            }
-            Click b.x, b.y
-            entry := b.x "," b.y
-            start := A_TickCount
-            copied := CopyUrl(g, p, wait["overlay"])
-            Shot("p" links.Length + 1 "-after")
-            Send "{Tab up}"
-            Trace("Player " links.Length + 1 ": row " row ", menu " entry ", copied " (copied = "" ? "nothing" : SubStr(copied, 1, 80)) " after " A_TickCount - start " ms")
-            ; No profile came up: no overlay to close either.
-            if !RegExMatch(copied, "steamcommunity\.com/(?:id|profiles)/[\w-]+", &m) {
-                links.Push("-")
-                continue
-            }
-            links.Push("https://" m[0])
-            ; Each Profile opens a new tab in the overlay's browser: this one is done.
-            Send "^w"
-            Sleep 150
-            Send "+{Tab}"
-            Sleep wait["close"]
+    Trace("Reading, CS2 " g.w "x" g.h " at " g.x "," g.y ", stretch " Round(kx, 3))
+    rows := ReadRows(g, p, s, sx, kx, wait)
+    total := 0
+    for r in rows
+        total += r != "|"
+    rx := Round(g.x + g.w / 2 + CARD_X * g.h * kx)
+    links := [], n := 0
+    for ry in rows {
+        if ry = "|" {
+            links.Push("|")
+            continue
         }
+        if stop {
+            Send "{Tab up}"
+            throw Error("stopped")
+        }
+        n++
+        Say("Reading player " n " of " total "…   Esc stops")
+        Send "{Tab down}"
+        Sleep wait["board"]
+        Click "Right"
+        Sleep wait["board"]
+        Click rx, ry
+        Sleep wait["menu"]
+        Shot("p" n "-card", rx, ry)
+        b := OcrProfile(rx, ry, s, sx)
+        if !b {
+            Sleep 300
+            b := OcrProfile(rx, ry, s, sx)
+        }
+        ; No Profile on the card (a bot, or the card didn't open): next player.
+        if !b {
+            Send "{Tab up}"
+            Trace("Player " n ": row " rx "," ry ", no Profile on the card")
+            links.Push("-")
+            Sleep wait["board"]
+            continue
+        }
+        Click b.x, b.y
+        start := A_TickCount
+        copied := CopyUrl(g, p, wait["overlay"])
+        Shot("p" n "-after", b.x, b.y)
+        Send "{Tab up}"
+        Trace("Player " n ": row " rx "," ry ", Profile " b.x "," b.y ", copied " (copied = "" ? "nothing" : SubStr(copied, 1, 80)) " after " A_TickCount - start " ms")
+        ; No profile came up: no overlay to close either.
+        if !RegExMatch(copied, "steamcommunity\.com/(?:id|profiles)/[\w-]+", &m) {
+            links.Push("-")
+            continue
+        }
+        links.Push("https://" m[0])
+        ; Each Profile opens a new tab in the overlay's browser: this one is done.
+        Send "^w"
+        Sleep 150
+        Send "+{Tab}"
+        Sleep wait["close"]
     }
     return links
+}
+
+; The players' rows (screen y), read by OCR on the scoreboard's name column, so any team sizes work (1v1, 5v4, 9v9),
+; with "|" at the biggest gap, between the teams. The built-in or learned rows when nothing is read.
+ReadRows(g, p, s, sx, kx, wait) {
+    X(fx) => Round(g.x + g.w / 2 + fx * g.h * kx)
+    Send "{Tab down}"
+    Sleep wait["board"] + 150
+    Shot("board")
+    x1 := X(NAMES_X - 0.02), x2 := X(0.0625), y1 := Round(g.y + 0.34 * g.h), y2 := Round(g.y + 0.80 * g.h)
+    ys := []
+    try {
+        res := OCR.FromRect(x1, y1, x2 - x1, y2 - y1, { scale: 2 })
+        start := X(NAMES_X)
+        for line in res.Lines {
+            if Abs(line.x - start) > 22 * sx || line.w < 14 * sx || line.h > 24 * s
+                continue
+            y := Round(line.y + line.h / 2)
+            if !ys.Length || y - ys[ys.Length] > 8 * s
+                ys.Push(y), Trace("  row " y ": " line.Text)
+        }
+    } catch as e {
+        Trace("OCR failed: " e.Message)
+    }
+    Send "{Tab up}"
+    Sleep wait["board"]
+    if !ys.Length {
+        Trace("  no names read: built-in or learned rows")
+        rows := []
+        for y0 in [p["top"], p["bottom"]] {
+            if A_Index = 2
+                rows.Push("|")
+            loop 5
+                rows.Push(Round(g.y + (y0 + (A_Index - 1) * p["step"]) * g.h))
+        }
+        return rows
+    }
+    ; The teams are apart by much more than two rows.
+    cut := 0, widest := 0
+    loop ys.Length - 1 {
+        gap := ys[A_Index + 1] - ys[A_Index]
+        if gap > widest
+            widest := gap, cut := A_Index
+    }
+    rows := []
+    for y in ys {
+        rows.Push(y)
+        if A_Index = cut && widest > 50 * s
+            rows.Push("|")
+    }
+    return rows
+}
+
+; The card's Profile button, found by its word: the card opens just right of the click, its buttons lower on cards with
+; more rows (a Premier rating), so all of it is read.
+OcrProfile(cx, cy, s, sx) {
+    x1 := Round(cx), y1 := Max(0, Round(cy - 260 * s))
+    w := Min(Round(420 * sx), A_ScreenWidth - x1), h := Min(Round(540 * s), A_ScreenHeight - y1)
+    try res := OCR.FromRect(x1, y1, w, h, { scale: 2 })
+    catch as e {
+        Trace("OCR failed: " e.Message)
+        return ""
+    }
+    for word in ["Profile", "Profil", "Perfil", "Profilo"] {
+        try {
+            r := res.FindString(word).BoundingRect
+            return { x: Round(r.x + r.w / 2), y: Round(r.y + r.h / 2) }
+        }
+    }
+    return ""
 }
 
 ; The Steam overlay opens in half a second or in two, depending on the PC and the page: the macro tries to copy the
@@ -600,23 +647,6 @@ CopyUrl(g, p, limit) {
         Sleep p["copyMenu"] ? 1200 : 200
     }
 }
-
-; The card's Profile button: the first of its row of white icons (Profile, Message, Send, …, Report, 71 and 257 px
-; apart). The card opens just right of the cursor (Profile about 60 px right of the click, in the debug sessions) and its
-; row of buttons sits lower on the cards of players with a Premier rating, so it is searched below the click.
-FindProfile(cx, cy, s, sx) {
-    x := cx + 60 * sx, y := cy + 25 * s, bottom := cy + 240 * s
-    while y < bottom {
-        if !PixelSearch(&fx, &fy, Round(x - 8 * sx), Round(y), Round(x + 8 * sx), Round(bottom), 0xFFFFFF, 40)
-            return ""
-        if WhiteNear(fx + 71 * sx, fy, s) && WhiteNear(fx + 257 * sx, fy, s)
-            return { x: Round(fx + 4 * sx), y: Round(fy + 8 * s) }
-        y := fy + 1
-    }
-    return ""
-}
-
-WhiteNear(x, y, s) => PixelSearch(&px, &py, Round(x - 12 * s), Round(y - 10 * s), Round(x + 12 * s), Round(y + 10 * s), 0xFFFFFF, 40)
 
 Json(s) {
     out := ""

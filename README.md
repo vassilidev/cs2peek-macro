@@ -30,7 +30,8 @@ CS2 shows names, and names aren't unique: five Steam accounts are called "Deus V
 
 - **Clicks and key presses only**, the ones you'd do by hand. It never reads or changes the game's memory or files.
 - **Talks to cs2peek.com only**: the profile links, and your key, which can only fill your own lobby.
-- **One readable file**: [CS2Peek-Macro.ahk](CS2Peek-Macro.ahk). Every `.exe` is built from it by GitHub, with its SHA-256 and a signed provenance on the [release](https://github.com/vassilidev/cs2peek-macro/releases/latest).
+- **Reads the screen like you do**: Windows' own text recognition (offline) finds the players' names and the card's **Profile** button. Nothing on your screen is sent anywhere.
+- **One readable file**: [CS2Peek-Macro.ahk](CS2Peek-Macro.ahk), plus [Descolada's OCR library](https://github.com/Descolada/OCR) (MIT) in `Lib/`. Every `.exe` is built from it by GitHub, with its SHA-256 and a signed provenance on the [release](https://github.com/vassilidev/cs2peek-macro/releases/latest).
 
 <details>
 <summary><b>Check your download</b></summary>
