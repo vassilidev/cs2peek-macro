@@ -169,7 +169,8 @@ In CS2, in any match (even Play → Practice with bots). Each click you make bee
 3.  LEFT-click the page address at the top of the overlay.
      No address bar? Right-click the page, then left-click “Copy Page URL”.
 4.  Close the overlay (Shift+Tab). Hold Tab, right-click, LEFT-click the 1st player of the top team.
-5.  LEFT-click the 2nd player of the top team.
+     From here only where you click counts: nothing opens on a bot, that's fine. Click in the middle of each row.
+5.  LEFT-click the 5th (last) player of the top team.
 6.  LEFT-click the 1st player of the bottom team.
 
 Click OK, then go to CS2: each step shows at the bottom of the screen. Later, F7 in CS2 does this again.
@@ -231,16 +232,16 @@ Record() {
         item := NextClick(g, "2/6   LEFT-click  Steam profile  in the menu")
         url := NextClick(g, "3/6   LEFT-click the page address at the top of the overlay   (none? right-click the page)", true)
         pick := url.right ? NextClick(g, "3/6   LEFT-click  Copy Page URL") : url
-        top := NextClick(g, "4/6   Shift+Tab to close the overlay. Hold Tab, right-click, LEFT-click the 1st player of the TOP team")
-        second := NextClick(g, "5/6   LEFT-click the 2nd player of the TOP team")
-        bottom := NextClick(g, "6/6   LEFT-click the 1st player of the BOTTOM team")
+        top := NextClick(g, "4/6   Shift+Tab to close the overlay. Hold Tab, right-click, LEFT-click the middle of the 1st row of the TOP team")
+        fifth := NextClick(g, "5/6   LEFT-click the 5th (last) player of the TOP team")
+        bottom := NextClick(g, "6/6   LEFT-click the middle of the 1st row of the BOTTOM team")
     } catch {
         busy := false
         Trace("Learning stopped")
         return Say("Stopped. F7 to start again.", 4000)
     }
     busy := false
-    for k, v in Map("x", me.x, "menuX", item.x, "menuY", item.y - me.y, "urlX", url.x, "urlY", url.y, "copyMenu", url.right, "copyX", pick.x, "copyY", pick.y, "top", top.y, "step", second.y - top.y, "bottom", bottom.y)
+    for k, v in Map("x", me.x, "menuX", item.x, "menuY", item.y - me.y, "urlX", url.x, "urlY", url.y, "copyMenu", url.right, "copyX", pick.x, "copyY", pick.y, "top", top.y, "step", (fifth.y - top.y) / 4, "bottom", bottom.y)
         IniWrite Round(v, 5), INI, "screen", k
     SoundBeep 1500, 80
     SoundBeep 1500, 80
