@@ -11,10 +11,10 @@
 ;@Ahk2Exe-SetName CS2Peek Macro
 ;@Ahk2Exe-SetDescription CS2Peek Macro
 ;@Ahk2Exe-SetCopyright MIT License
-;@Ahk2Exe-SetVersion 1.9.2
+;@Ahk2Exe-SetVersion 1.10.0
 ;@Ahk2Exe-SetMainIcon cs2peek.ico
 
-VERSION := "1.9.2"
+VERSION := "1.10.0"
 SITE := "https://cs2peek.com"
 KEY_RE := "^7656119\d{10}\.[\w-]{22}$"
 DirCreate A_AppData "\CS2Peek"
@@ -28,7 +28,7 @@ STARTUP := A_Startup "\CS2Peek Macro.lnk"
 ; centre and y from its top, in game heights. Rows are read by OCR; these are the fallback when nothing is read.
 ; CARD_X: where rows are clicked, on the name column (the card opens just right of it); NAMES_X: where names start.
 CARD_X := -0.10417, NAMES_X := -0.23021
-DEFAULTS := Map("x", -0.17708, "menuX", -0.31146, "menuY", 0.06875, "urlX", 0.0625, "urlY", 0.09896, "copyMenu", 0, "copyX", 0.0625, "copyY", 0.09896, "top", 0.38229, "step", 0.02396, "bottom", 0.60625)
+DEFAULTS := Map("x", -0.17708, "menuX", -0.31146, "menuY", 0.06875, "urlX", 0.0625, "urlY", 0.11042, "copyMenu", 0, "copyX", 0.0625, "copyY", 0.11042, "top", 0.38229, "step", 0.02396, "bottom", 0.60625)
 ; busy: learning or reading the scoreboard, when Esc stops it.
 busy := false, stop := false, recording := false
 ; Learnings from before 1.4.0 could come from the player's own card (other buttons): the measured defaults are better.
@@ -80,9 +80,8 @@ win.OnEvent("Close", (*) => (win.Hide(), TrayTip("Still here, next to the clock.
 ; In game: one line near the bottom of the screen that clicks go through.
 banner := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x20")
 banner.BackColor := "10151D"
-banner.MarginX := 18, banner.MarginY := 10
-banner.SetFont("s12 bold cE9A23B", "Segoe UI")
-; Two lines, so no step is cut off.
+banner.MarginX := 14, banner.MarginY := 6
+banner.SetFont("s11 bold cE9A23B", "Segoe UI")
 bannerText := banner.Add("Text", "w980 r2 Center")
 
 Refresh()
@@ -279,9 +278,12 @@ OpenLog() {
     Run LOGFILE
 }
 
+; As small as its text (the learning steps take two lines), low on the screen, under the player cards.
 Say(text, ms := 0) {
+    lines := StrSplit(text, "`n").Length
     bannerText.Value := text
-    banner.Show("NoActivate xCenter y" (A_ScreenHeight - 150) " AutoSize")
+    bannerText.Move(, , lines > 1 ? 980 : 640, lines * 21)
+    banner.Show("NoActivate xCenter y" (A_ScreenHeight - 50 - lines * 21) " AutoSize")
     WinSetTransparent 235, banner
     SetTimer HideBanner, ms ? -ms : 0
 }
@@ -516,7 +518,7 @@ Profiles() {
     for k in ["x", "menuX", "menuY", "urlX", "urlY", "copyMenu", "copyX", "copyY", "top", "step", "bottom"]
         p[k] := Float(Setting("screen", k, DEFAULTS[k]))
     wait := Map()
-    for k, d in Map("board", 200, "menu", 350, "overlay", 5000, "close", 600)
+    for k, d in Map("board", 200, "menu", 350, "overlay", 5000, "close", 350)
         wait[k] := Integer(Setting("timing", k, d))
     Trace("Reading, CS2 " g.w "x" g.h " at " g.x "," g.y ", stretch " Round(kx, 3))
     rows := ReadRows(g, p, s, sx, kx, wait)
@@ -542,7 +544,6 @@ Profiles() {
         Sleep wait["board"]
         Click rx, ry
         Sleep wait["menu"]
-        Shot("p" n "-card", rx, ry)
         b := OcrProfile(rx, ry, s, sx, n)
         if !b {
             Sleep 300
@@ -550,6 +551,7 @@ Profiles() {
         }
         ; No Profile on the card (a bot, or the card didn't open): next player.
         if !b {
+            Shot("p" n "-card", rx, ry)
             ; A card left open would catch the next click: a click on the scoreboard's empty bottom closes it.
             Click Round(g.x + g.w / 2), Round(g.y + 0.75 * g.h)
             Sleep 150
@@ -564,14 +566,15 @@ Profiles() {
         HoldTab(false)
         start := A_TickCount
         copied := CopyUrl(g, p, wait["overlay"])
-        Shot("p" n "-after", b.x, b.y)
+        if !RegExMatch(copied, "steamcommunity")
+            Shot("p" n "-after", b.x, b.y)
         Trace("Player " n ": row " rx "," ry ", Profile " b.x "," b.y ", copied " (copied = "" ? "nothing" : SubStr(copied, 1, 80)) " after " A_TickCount - start " ms")
-        ; No profile came up: no overlay to close either.
-        if !RegExMatch(copied, "steamcommunity\.com/(?:id|profiles)/[\w-]+", &m) {
+        ; No overlay came up: nothing to close (Ctrl+W or Shift+Tab would reach the game).
+        if copied = "" {
             links.Push("-")
             continue
         }
-        links.Push("https://" m[0])
+        links.Push(RegExMatch(copied, "steamcommunity\.com/(?:id|profiles)/[\w-]+", &m) ? "https://" m[0] : "-")
         ; Each Profile opens a new tab in the overlay's browser: this one is done.
         Send "^w"
         Sleep 150
@@ -581,32 +584,42 @@ Profiles() {
     return links
 }
 
-; The players' rows (screen y), read by OCR on the scoreboard's name column, so any team sizes work (1v1, 5v4, 9v9),
-; with "|" at the biggest gap, between the teams. The built-in or learned rows when nothing is read.
+; The players' rows (screen y), so any team sizes work (1v1, 5v4, 9v9): each row is a band lighter than the panel beside
+; it (a dead player's row isn't, but its cross is), plus the names OCR reads, plus the rows between two of those on the
+; 23 px grid. "|" at the biggest gap, between the teams. The built-in or learned rows when nothing is found.
 ReadRows(g, p, s, sx, kx, wait) {
     X(fx) => Round(g.x + g.w / 2 + fx * g.h * kx)
     HoldTab(true)
     Sleep wait["board"] + 150
     Shot("board")
-    x1 := X(NAMES_X - 0.02), x2 := X(0.0625), y1 := Round(g.y + 0.34 * g.h), y2 := Round(g.y + 0.80 * g.h)
-    ys := []
+    y1 := Round(g.y + 0.34 * g.h), y2 := Round(g.y + 0.80 * g.h)
+    bands := RowBands(X(-0.3535), y1, Round(36 * sx), y2 - y1, s, sx)
+    names := []
     try {
-        res := OCR.FromRect(x1, y1, x2 - x1, y2 - y1, { scale: 2 })
-        start := X(NAMES_X)
-        for line in res.Lines {
-            if Abs(line.x - start) > 22 * sx || line.w < 14 * sx || line.h > 24 * s
-                continue
-            y := Round(line.y + line.h / 2)
-            if !ys.Length || y - ys[ys.Length] > 8 * s
-                ys.Push(y), Trace("  row " y ": " line.Text)
-        }
+        x1 := X(NAMES_X - 0.02)
+        res := OCR.FromRect(x1, y1, X(0.0625) - x1, y2 - y1, { scale: 2 })
+        for line in res.Lines
+            if Abs(line.x - X(NAMES_X)) <= 22 * sx && line.w >= 14 * sx && line.h <= 24 * s
+                names.Push({ y: Round(line.y + line.h / 2), text: line.Text })
     } catch as e {
         Trace("OCR failed: " e.Message)
     }
     HoldTab(false)
     Sleep wait["board"]
+    list := ""
+    for y in bands
+        list .= y "`n"
+    for nm in names
+        list .= nm.y "`n"
+    ys := []
+    if list != ""
+        for y in StrSplit(Sort(RTrim(list, "`n"), "N"), "`n")
+            if !ys.Length || y - ys[ys.Length] > 8 * s
+                ys.Push(Integer(y))
+            else
+                ys[ys.Length] := Max(ys[ys.Length], Integer(y))
     if !ys.Length {
-        Trace("  no names read: built-in or learned rows")
+        Trace("  no rows found: built-in or learned rows")
         rows := []
         for y0 in [p["top"], p["bottom"]] {
             if A_Index = 2
@@ -615,6 +628,23 @@ ReadRows(g, p, s, sx, kx, wait) {
                 rows.Push(Round(g.y + (y0 + (A_Index - 1) * p["step"]) * g.h))
         }
         return rows
+    }
+    ; Rows missed between two found ones, on the grid.
+    pitch := 23 * s, full := [ys[1]]
+    loop ys.Length - 1 {
+        gap := ys[A_Index + 1] - ys[A_Index], k := Round(gap / pitch)
+        if k >= 2 && k <= 4 && Abs(gap - k * pitch) < 5 * s
+            loop k - 1
+                full.Push(Round(ys[A_Index] + A_Index * gap / k))
+        full.Push(ys[A_Index + 1])
+    }
+    ys := full
+    for y in ys {
+        label := "?"
+        for nm in names
+            if Abs(nm.y - y) <= 9 * s
+                label := nm.text
+        Trace("  row " y ": " label)
     }
     ; The teams are apart by much more than two rows.
     cut := 0, widest := 0
@@ -632,6 +662,48 @@ ReadRows(g, p, s, sx, kx, wait) {
     return rows
 }
 
+; The centres of the scoreboard's row bands: a strip from the panel just left of the rows (its first 9 px) into the rows'
+; left end (from 15 px). The scoreboard is see-through, so a row is told by being lighter than the panel beside it, whatever
+; is behind.
+RowBands(x, y, w, h, s, sx) {
+    sdc := DllCall("GetDC", "Ptr", 0, "Ptr")
+    mdc := DllCall("CreateCompatibleDC", "Ptr", sdc, "Ptr")
+    hbm := DllCall("CreateCompatibleBitmap", "Ptr", sdc, "Int", w, "Int", h, "Ptr")
+    old := DllCall("SelectObject", "Ptr", mdc, "Ptr", hbm, "Ptr")
+    DllCall("BitBlt", "Ptr", mdc, "Int", 0, "Int", 0, "Int", w, "Int", h, "Ptr", sdc, "Int", x, "Int", y, "UInt", 0x40CC0020)
+    DllCall("SelectObject", "Ptr", mdc, "Ptr", old)
+    info := Buffer(40, 0)
+    NumPut("UInt", 40, info, 0), NumPut("Int", w, info, 4), NumPut("Int", -h, info, 8)
+    NumPut("UShort", 1, info, 12), NumPut("UShort", 32, info, 14)
+    bits := Buffer(w * h * 4)
+    DllCall("GetDIBits", "Ptr", sdc, "Ptr", hbm, "UInt", 0, "UInt", h, "Ptr", bits, "Ptr", info, "UInt", 0)
+    DllCall("DeleteObject", "Ptr", hbm)
+    DllCall("DeleteDC", "Ptr", mdc)
+    DllCall("ReleaseDC", "Ptr", 0, "Ptr", sdc)
+    Lum(row, c1, c2) {
+        sum := 0
+        loop c2 - c1 {
+            o := row + (c1 + A_Index - 1) * 4
+            sum += NumGet(bits, o, "UChar") + NumGet(bits, o + 1, "UChar") + NumGet(bits, o + 2, "UChar")
+        }
+        return sum / (3 * (c2 - c1))
+    }
+    panel := Round(9 * sx), first := Round(15 * sx)
+    ys := [], start := 0
+    loop h + 1 {
+        lit := A_Index <= h && Lum((A_Index - 1) * w * 4, first, w) - Lum((A_Index - 1) * w * 4, 0, panel) > 5
+        if lit && !start
+            start := A_Index
+        else if !lit && start {
+            if A_Index - start >= 8 * s && A_Index - start <= 30 * s
+                ys.Push(y + Round((start + A_Index - 1) / 2) - 1)
+            start := 0
+        }
+    }
+    Trace("  " ys.Length " row bands")
+    return ys
+}
+
 ; Tab held like a finger does: the key repeats while it's down, and CS2 keeps the scoreboard open on that.
 HoldTab(on) {
     SetTimer TabRepeat, on ? 100 : 0
@@ -640,9 +712,9 @@ HoldTab(on) {
 
 TabRepeat() => Send("{Tab down}")
 
-; The card's Profile button, found by its word: the card opens just right of the click, its buttons lower on cards with
-; more rows (a Premier rating), so all of it is read. OCR misreads small text ("Proflle"), so the word is matched loosely,
-; and the buttons beside it (Message, Send, Report, 71, 142 and 257 px right of Profile) place it too.
+; The card's Profile button. The card always opens at the same x for a click on the name column (Profile 68 px right of
+; it), only its height changes (lower on cards with a Premier rating), so any word of the action row gives Profile's y:
+; OCR rarely reads "Profile" but always one of Message ("M e•age"), Send, 100, Report ("Repaat"); Commend sits 65 px lower.
 OcrProfile(cx, cy, s, sx, n := 0) {
     x1 := Round(cx), y1 := Max(0, Round(cy - 260 * s))
     w := Min(Round(420 * sx), A_ScreenWidth - x1), h := Min(Round(540 * s), A_ScreenHeight - y1)
@@ -652,23 +724,42 @@ OcrProfile(cx, cy, s, sx, n := 0) {
         return ""
     }
     Trace("  card " n " reads: " SubStr(RegExReplace(res.Text, "\s+", " "), 1, 200))
-    ; Profile itself first (a Map would sort these).
-    ; [word, Profile's distance left of it, and above it]: OCR reads Message as "Meesage", Copy Crosshair sits a row lower.
-    for pair in [["i)^pr[o0]f", 0, 0], ["i)^m\S{0,3}s{1,2}a\S?ge|ssage", 71, 0], ["i)^send|^envo", 142, 0], ["i)^rep[o0]r|^signal", 257, 0], ["i)^c[o0]py$", 166, 60]] {
+    px := Round(cx + 68 * sx)
+    ; [word, distance above Profile]; an array, a Map would sort them.
+    for i, pair in [["i)^pr[o0]f", 0], ["i)^send$|^envo", 0], ["i)ssage|e\S?age$", 0], ["i)^rep[a-z]{2,4}$|^signal", 0], ["i)^c[o0]mmend|^recomm", 65]] {
         for word in res.Words {
-            if RegExMatch(word.Text, pair[1])
-                return { x: Round(word.x + word.w / 2 - pair[2] * sx), y: Round(word.y + word.h / 2 - pair[3] * s) }
+            ; Words left of the card are the scoreboard's.
+            if word.x > cx + 30 * sx && RegExMatch(word.Text, pair[1]) {
+                Trace("  card " n ": Profile placed from " word.Text " at " Round(word.x) "," Round(word.y))
+                return { x: i = 1 ? Round(word.x + word.w / 2) : px, y: Round(word.y + word.h / 2 - pair[2] * s) }
+            }
         }
     }
     return ""
 }
 
-; The Steam overlay opens in half a second or in two, depending on the PC and the page: the macro tries to copy the
-; profile's address until it works, up to `limit` ms, and moves on as soon as it has it.
+; The Steam overlay opens in half a second or in two, depending on the PC and the page. Its address bar is read until it
+; shows steamcommunity, and only then copied: Ctrl in the game (no overlay) opens the map overview when dead.
 CopyUrl(g, p, limit) {
     end := A_TickCount + limit
-    Sleep 400
+    x1 := Round(g.x + 0.15 * g.w), y1 := Round(g.y + 0.07 * g.h)
     loop {
+        Sleep 250
+        try seen := OCR.FromRect(x1, y1, Round(0.82 * g.w), Round(0.06 * g.h), { scale: 2 }).Text
+        catch
+            seen := ""
+        if RegExMatch(seen, "i)steam|commun|\d{8}")
+            break
+        if stop || A_TickCount > end {
+            Trace("  no overlay, its bar reads: " SubStr(seen, 1, 80))
+            Shot("no-overlay")
+            return ""
+        }
+    }
+    ; Clicked while the page still loads, the bar can lose focus and Ctrl+A select the page: its text starts with the
+    ; address too, so that's taken as well. Copied too soon, the page's loading empties it: one wait beats a retry.
+    Sleep 400
+    loop 5 {
         A_Clipboard := ""
         if p["copyMenu"] {
             ClickAt(g, p["urlX"], p["urlY"], "Right")
@@ -676,16 +767,17 @@ CopyUrl(g, p, limit) {
             ClickAt(g, p["copyX"], p["copyY"])
         } else {
             ClickAt(g, p["urlX"], p["urlY"])
-            Sleep 80
+            Sleep 120
             Send "^a^c"
         }
-        if ClipWait(0.4) && RegExMatch(A_Clipboard, "steamcommunity\.com/(?:id|profiles)/[\w-]+")
-            return A_Clipboard
-        if stop || A_TickCount > end
-            return ""
-        ; A right-click outside the overlay would toggle the scoreboard's mouse: that way waits longer between tries.
-        Sleep p["copyMenu"] ? 1200 : 200
+        if ClipWait(0.4) && RegExMatch(A_Clipboard, "https?://steamcommunity\.com/(?:id|profiles)/[\w-]+", &m)
+            return m[0]
+        if stop
+            break
+        Sleep 250
     }
+    Trace("  address not copied, clipboard: " SubStr(A_Clipboard, 1, 80))
+    return "overlay"
 }
 
 Json(s) {
@@ -715,7 +807,7 @@ Lobby() {
     list := "", got := 0
     for l in links {
         list .= (A_Index > 1 ? "," : "") Json(l)
-        got += l != "-"
+        got += l != "-" && l != "|"
     }
     if !got
         return Say("No profile came up. F7 to show me your scoreboard again.", 8000)
@@ -729,9 +821,9 @@ Lobby() {
     }
     Trace("Sent " got " profiles, answer " req.Status ": " SubStr(body, 1, 200))
     if RegExMatch(body, '"found":(\d+),"total":(\d+)', &m)
-        result := m[1] "/" m[2] " players in your lobby. The game plan is coming in your Steam chat."
+        result := m[1] "/" m[2] " players sent: game plan in your Steam chat"
     else
         result := RegExMatch(body, '"error":"([^"]+)"', &err) ? err[1] : "cs2peek.com answered " req.Status "."
     lastRun.Text := "Last time: " result
-    Say(result, 8000)
+    Say(result, 3500)
 }
