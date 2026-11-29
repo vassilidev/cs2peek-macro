@@ -221,7 +221,7 @@ Shot(name, cx := "", cy := "") {
         DllCall("gdiplus\GdiplusStartup", "Ptr*", &token, "Ptr", si, "Ptr", 0)
     }
     shotCount += 1
-    file := Format("{:03}", shotCount) "-" name ".jpg"
+    fname := Format("{:03}", shotCount) "-" name
     w := A_ScreenWidth, h := A_ScreenHeight
     sdc := DllCall("GetDC", "Ptr", 0, "Ptr")
     mdc := DllCall("CreateCompatibleDC", "Ptr", sdc, "Ptr")
@@ -240,15 +240,37 @@ Shot(name, cx := "", cy := "") {
     }
     DllCall("SelectObject", "Ptr", mdc, "Ptr", old)
     bmp := 0
-    DllCall("gdiplus\GdipCreateBitmapFromHBITMAP", "Ptr", hbm, "Ptr", 0, "Ptr*", &bmp)
+    made := DllCall("gdiplus\GdipCreateBitmapFromHBITMAP", "Ptr", hbm, "Ptr", 0, "Ptr*", &bmp)
     clsid := Buffer(16)
     DllCall("ole32\CLSIDFromString", "Str", "{557CF401-1A04-11D3-9A73-0000F81EF32E}", "Ptr", clsid)
-    DllCall("gdiplus\GdipSaveImageToFile", "Ptr", bmp, "Str", SHOTS "\" file, "Ptr", clsid, "Ptr", 0)
-    DllCall("gdiplus\GdipDisposeImage", "Ptr", bmp)
+    saved := bmp ? DllCall("gdiplus\GdipSaveImageToFile", "Ptr", bmp, "Str", SHOTS "\" fname ".jpg", "Ptr", clsid, "Ptr", 0) : -1
+    if bmp
+        DllCall("gdiplus\GdipDisposeImage", "Ptr", bmp)
+    ext := ".jpg"
+    ; No JPEG (GDI+ refused): the raw bitmap, bigger but always there.
+    if !FileExist(SHOTS "\" fname ".jpg") {
+        SaveBmp(sdc, hbm, w, h, SHOTS "\" fname ".bmp")
+        ext := ".bmp (jpeg failed: start " token ", bitmap " made ", save " saved ")"
+    }
     DllCall("DeleteObject", "Ptr", hbm)
     DllCall("DeleteDC", "Ptr", mdc)
     DllCall("ReleaseDC", "Ptr", 0, "Ptr", sdc)
-    Trace("    shot " file)
+    Trace("    shot " fname ext)
+}
+
+; A 24-bit BMP of a bitmap, written by hand: no GDI+ needed.
+SaveBmp(dc, hbm, w, h, path) {
+    info := Buffer(40, 0)
+    NumPut("UInt", 40, info, 0), NumPut("Int", w, info, 4), NumPut("Int", -h, info, 8)
+    NumPut("UShort", 1, info, 12), NumPut("UShort", 24, info, 14)
+    size := ((w * 3 + 3) & ~3) * h
+    bits := Buffer(size)
+    DllCall("GetDIBits", "Ptr", dc, "Ptr", hbm, "UInt", 0, "UInt", h, "Ptr", bits, "Ptr", info, "UInt", 0)
+    f := FileOpen(path, "w")
+    f.WriteUShort(0x4D42), f.WriteUInt(54 + size), f.WriteUInt(0), f.WriteUInt(54)
+    f.RawWrite(info, 40)
+    f.RawWrite(bits, size)
+    f.Close()
 }
 
 OpenLog() {
@@ -635,6 +657,31 @@ OcrProfile(cx, cy, s, sx, n := 0) {
         }
     }
     return ""
+}
+
+; The Steam overlay opens in half a second or in two, depending on the PC and the page: the macro tries to copy the
+; profile's address until it works, up to `limit` ms, and moves on as soon as it has it.
+CopyUrl(g, p, limit) {
+    end := A_TickCount + limit
+    Sleep 400
+    loop {
+        A_Clipboard := ""
+        if p["copyMenu"] {
+            ClickAt(g, p["urlX"], p["urlY"], "Right")
+            Sleep 300
+            ClickAt(g, p["copyX"], p["copyY"])
+        } else {
+            ClickAt(g, p["urlX"], p["urlY"])
+            Sleep 80
+            Send "^a^c"
+        }
+        if ClipWait(0.4) && RegExMatch(A_Clipboard, "steamcommunity\.com/(?:id|profiles)/[\w-]+")
+            return A_Clipboard
+        if stop || A_TickCount > end
+            return ""
+        ; A right-click outside the overlay would toggle the scoreboard's mouse: that way waits longer between tries.
+        Sleep p["copyMenu"] ? 1200 : 200
+    }
 }
 
 Json(s) {
