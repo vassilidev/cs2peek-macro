@@ -9,10 +9,10 @@
 ;@Ahk2Exe-SetName CS2Peek Macro
 ;@Ahk2Exe-SetDescription CS2Peek Macro
 ;@Ahk2Exe-SetCopyright MIT License
-;@Ahk2Exe-SetVersion 1.9.0
+;@Ahk2Exe-SetVersion 1.9.1
 ;@Ahk2Exe-SetMainIcon cs2peek.ico
 
-VERSION := "1.9.0"
+VERSION := "1.9.1"
 SITE := "https://cs2peek.com"
 KEY_RE := "^7656119\d{10}\.[\w-]{22}$"
 DirCreate A_AppData "\CS2Peek"
@@ -507,36 +507,37 @@ Profiles() {
             continue
         }
         if stop {
-            Send "{Tab up}"
+            HoldTab(false)
             throw Error("stopped")
         }
         n++
         Say("Reading player " n " of " total "…   Esc stops")
-        Send "{Tab down}"
+        HoldTab(true)
         Sleep wait["board"]
         Click "Right"
         Sleep wait["board"]
         Click rx, ry
         Sleep wait["menu"]
         Shot("p" n "-card", rx, ry)
-        b := OcrProfile(rx, ry, s, sx)
+        b := OcrProfile(rx, ry, s, sx, n)
         if !b {
             Sleep 300
-            b := OcrProfile(rx, ry, s, sx)
+            b := OcrProfile(rx, ry, s, sx, n)
         }
         ; No Profile on the card (a bot, or the card didn't open): next player.
         if !b {
-            Send "{Tab up}"
+            HoldTab(false)
             Trace("Player " n ": row " rx "," ry ", no Profile on the card")
             links.Push("-")
             Sleep wait["board"]
             continue
         }
         Click b.x, b.y
+        ; The overlay opens on its own from here: Tab would only move its focus.
+        HoldTab(false)
         start := A_TickCount
         copied := CopyUrl(g, p, wait["overlay"])
         Shot("p" n "-after", b.x, b.y)
-        Send "{Tab up}"
         Trace("Player " n ": row " rx "," ry ", Profile " b.x "," b.y ", copied " (copied = "" ? "nothing" : SubStr(copied, 1, 80)) " after " A_TickCount - start " ms")
         ; No profile came up: no overlay to close either.
         if !RegExMatch(copied, "steamcommunity\.com/(?:id|profiles)/[\w-]+", &m) {
@@ -557,7 +558,7 @@ Profiles() {
 ; with "|" at the biggest gap, between the teams. The built-in or learned rows when nothing is read.
 ReadRows(g, p, s, sx, kx, wait) {
     X(fx) => Round(g.x + g.w / 2 + fx * g.h * kx)
-    Send "{Tab down}"
+    HoldTab(true)
     Sleep wait["board"] + 150
     Shot("board")
     x1 := X(NAMES_X - 0.02), x2 := X(0.0625), y1 := Round(g.y + 0.34 * g.h), y2 := Round(g.y + 0.80 * g.h)
@@ -575,7 +576,7 @@ ReadRows(g, p, s, sx, kx, wait) {
     } catch as e {
         Trace("OCR failed: " e.Message)
     }
-    Send "{Tab up}"
+    HoldTab(false)
     Sleep wait["board"]
     if !ys.Length {
         Trace("  no names read: built-in or learned rows")
@@ -604,48 +605,34 @@ ReadRows(g, p, s, sx, kx, wait) {
     return rows
 }
 
+; Tab held like a finger does: the key repeats while it's down, and CS2 keeps the scoreboard open on that.
+HoldTab(on) {
+    SetTimer TabRepeat, on ? 100 : 0
+    Send on ? "{Tab down}" : "{Tab up}"
+}
+
+TabRepeat() => Send("{Tab down}")
+
 ; The card's Profile button, found by its word: the card opens just right of the click, its buttons lower on cards with
-; more rows (a Premier rating), so all of it is read.
-OcrProfile(cx, cy, s, sx) {
+; more rows (a Premier rating), so all of it is read. OCR misreads small text ("Proflle"), so the word is matched loosely,
+; and the buttons beside it (Message, Send, Report, 71, 142 and 257 px right of Profile) place it too.
+OcrProfile(cx, cy, s, sx, n := 0) {
     x1 := Round(cx), y1 := Max(0, Round(cy - 260 * s))
     w := Min(Round(420 * sx), A_ScreenWidth - x1), h := Min(Round(540 * s), A_ScreenHeight - y1)
-    try res := OCR.FromRect(x1, y1, w, h, { scale: 2 })
+    try res := OCR.FromRect(x1, y1, w, h, { scale: 3 })
     catch as e {
         Trace("OCR failed: " e.Message)
         return ""
     }
-    for word in ["Profile", "Profil", "Perfil", "Profilo"] {
-        try {
-            r := res.FindString(word).BoundingRect
-            return { x: Round(r.x + r.w / 2), y: Round(r.y + r.h / 2) }
+    Trace("  card " n " reads: " SubStr(RegExReplace(res.Text, "\s+", " "), 1, 200))
+    ; Profile itself first (a Map would sort these).
+    for pair in [["i)^pr[o0]f", 0], ["i)^mes+ag", 71], ["i)^send|^envo", 142], ["i)^rep[o0]r|^signal", 257]] {
+        for word in res.Words {
+            if RegExMatch(word.Text, pair[1])
+                return { x: Round(word.x + word.w / 2 - pair[2] * sx), y: Round(word.y + word.h / 2) }
         }
     }
     return ""
-}
-
-; The Steam overlay opens in half a second or in two, depending on the PC and the page: the macro tries to copy the
-; profile's address until it works, up to `limit` ms, and moves on as soon as it has it.
-CopyUrl(g, p, limit) {
-    end := A_TickCount + limit
-    Sleep 400
-    loop {
-        A_Clipboard := ""
-        if p["copyMenu"] {
-            ClickAt(g, p["urlX"], p["urlY"], "Right")
-            Sleep 300
-            ClickAt(g, p["copyX"], p["copyY"])
-        } else {
-            ClickAt(g, p["urlX"], p["urlY"])
-            Sleep 80
-            Send "^a^c"
-        }
-        if ClipWait(0.4) && RegExMatch(A_Clipboard, "steamcommunity\.com/(?:id|profiles)/[\w-]+")
-            return A_Clipboard
-        if stop || A_TickCount > end
-            return ""
-        ; A right-click outside the overlay would toggle the scoreboard's mouse: that way waits longer between tries.
-        Sleep p["copyMenu"] ? 1200 : 200
-    }
 }
 
 Json(s) {
