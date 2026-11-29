@@ -66,7 +66,7 @@ Refresh()
 win.Show()
 
 #HotIf busy
-Esc::Stop()
+Esc::Halt()
 #HotIf WinActive("ahk_exe cs2.exe") && !busy
 F8::Lobby()
 F7::Record()
@@ -95,7 +95,7 @@ Refresh() {
 
 Setting(section, k, default := "") => IniRead(INI, section, k, default)
 
-Stop() {
+Halt() {
     global stop := true
 }
 
