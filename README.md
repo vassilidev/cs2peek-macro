@@ -1,83 +1,76 @@
+<div align="center">
+
+<img src="assets/icon.png" width="88" alt="">
+
 # CS2Peek Macro
 
-**One key in warm-up, and you know who you're playing.** Press F8 in a CS2 match: your whole lobby shows up on [cs2peek.com/live](https://cs2peek.com/live), every player on the right Steam account and the teams exact, and the [CS2Peek bot](https://cs2peek.com/bot) sends the game plan against your enemies to your Steam chat.
+**Press F8 in warm-up. Know who you're playing.**
 
-For Windows. One small `.exe`, nothing to install.
+Your whole CS2 lobby on [CS2Peek](https://cs2peek.com), every player on the right Steam account, and the game plan in your Steam chat.
+
+[![Download CS2Peek-Macro.exe](https://img.shields.io/badge/Download-CS2Peek--Macro.exe-e9a23b?style=for-the-badge&labelColor=10151d)](https://github.com/vassilidev/cs2peek-macro/releases/latest/download/CS2Peek-Macro.exe)
+
+<sub>Windows · nothing to install · free and open source</sub>
+
+</div>
+
+<br>
+
+| | |
+| :-- | :-- |
+| **1 · Run it** | A small window opens. Click **Connect with Steam**. |
+| **2 · Show it your scoreboard** | Six clicks in any match, once. The window tells you what to click. |
+| **3 · Press F8 in warm-up** | Your lobby on [cs2peek.com/live](https://cs2peek.com/live), the game plan from the [CS2Peek bot](https://cs2peek.com/bot) in your Steam chat. |
 
 ## Why
 
-CS2's console `status` only lists names, and lots of players share a name (five Steam accounts are called "Deus Vult"). The scoreboard knows the real account behind each row: the macro opens them for you, in about a second each.
+CS2 shows names, and names aren't unique: five Steam accounts are called "Deus Vult". The macro opens each player's Steam profile from the scoreboard, so CS2Peek knows exactly who is in your game, and on which side.
 
-## Get started
+## Safe by design
 
-**1. Download** `CS2Peek-Macro.exe` from the [latest release](https://github.com/vassilidev/cs2peek-macro/releases/latest) and run it. It sits in the system tray (bottom right, next to the clock). Nothing to install: AutoHotkey is built into the `.exe`.
+- **Clicks and key presses only**, the ones you'd do by hand. It never reads or changes the game's memory or files.
+- **Talks to cs2peek.com only**: the profile links, and your key, which can only fill your own lobby.
+- **One readable file**: [CS2Peek-Macro.ahk](CS2Peek-Macro.ahk). Every `.exe` is built from it by GitHub, with its SHA-256 and a signed provenance on the [release](https://github.com/vassilidev/cs2peek-macro/releases/latest).
 
-**2. Set up CS2, once:**
-- Steam → right-click CS2 → Properties → Launch options: add `-condebug` (CS2 then writes its console to a file the macro reads).
-- In CS2's console, type `bind F9 status` (F9 now prints the status).
+<details>
+<summary><b>Check your download</b></summary>
 
-**3. Get your key:** sign in on [cs2peek.com/bot](https://cs2peek.com/bot#macro) and copy your macro key. The macro asks for it the first time. It can only fill your own lobby.
+<br>
 
-## The two keys
-
-| Key | When | What it does |
-| --- | --- | --- |
-| **F7** | Once, the first time (and again if you change resolution) | **Learns your screen.** Where the scoreboard rows are, where "Steam profile" sits in the player menu, where the overlay shows the profile's address. You click six times, it tells you where at the top left. |
-| **F8** | Every warm-up | **Sends your lobby.** Prints the status, opens each player's Steam profile from the scoreboard, sends it all to CS2Peek. The result shows at the top left: `10/10 in your lobby`. |
-
-**F7, step by step** (in a match, any mode):
-
-1. Hold **Tab**, right-click to get the cursor, click **your own name** on the scoreboard.
-2. Click **Steam profile** in the menu that opens. The Steam overlay opens on your profile.
-3. Click the **page address** in the overlay. No address bar? Right-click an empty spot of the page, then click **Copy Page URL**.
-4. Close the overlay (**Shift+Tab**), open the scoreboard again, click the **1st player of the top team**.
-5. Click the **2nd player of the top team**.
-6. Click the **1st player of the bottom team**.
-
-Done: it's saved in `cs2peek.ini` next to the `.exe`. Press **Esc**, then **F8**.
-
-The keys only work while CS2 is the active window. Right-click the tray icon to change your key or quit.
-
-## Try it without a ranked match
-
-- **Practice with bots** (Play → Practice → Competitive): the same 5v5 scoreboard as Premier. Your own profile comes through; bots have no Steam profile and are skipped.
-- **Casual**: real players on Valve servers. Press F7 again there first, its scoreboard is longer.
-
-## Settings
-
-In `cs2peek.ini`, next to the `.exe`:
-
-| Setting | Default | |
-| --- | --- | --- |
-| `[cs2peek] statusKey` | `F9` | The key you bound to `status` |
-| `[cs2peek] teams` | `both` | `top` or `bottom` to read one team only, twice as fast |
-| `[cs2peek] rows` | `5` | Players per team |
-| `[timing] board` `menu` `overlay` `close` | `100` `150` `600` `200` | Waits in milliseconds. Lower them on a fast PC, raise `overlay` if a profile is missed |
-
-## What it does and doesn't do
-
-It presses keys and clicks the way you would, reads the console log CS2 writes with `-condebug`, and sends the status, the profile links and your key to `https://cs2peek.com/api/lobby/scan`. Nothing else, nowhere else.
-
-It doesn't read or change the game's memory or files, inject anything, or record anything outside CS2. Valve's rule against input automation (2024) is about movement and shooting; this only opens menus, during warm-up.
-
-The whole program is [one readable file](CS2Peek-Macro.ahk), about 190 lines of [AutoHotkey](https://www.autohotkey.com).
-
-## Check your download
-
-Every `.exe` is built by GitHub from this repository's source ([workflow](.github/workflows/release.yml)), with pinned, hash-checked AutoHotkey tools. Each release lists its SHA-256 in `SHA256SUMS.txt` (also shown on [cs2peek.com/bot](https://cs2peek.com/bot#macro)):
+Compare with `SHA256SUMS.txt` on the release (also shown on [cs2peek.com/bot](https://cs2peek.com/bot#macro)):
 
 ```powershell
 Get-FileHash .\CS2Peek-Macro.exe -Algorithm SHA256
 ```
 
-and carries a signed build provenance, which proves it came from this source:
+Prove it was built from this source:
 
 ```powershell
 gh attestation verify .\CS2Peek-Macro.exe --repo vassilidev/cs2peek-macro
 ```
 
-Windows may show "unknown publisher" the first time (the `.exe` isn't code-signed): **More info → Run anyway**. You'd rather read what you run? Install [AutoHotkey v2](https://www.autohotkey.com) and run `CS2Peek-Macro.ahk` itself.
+Windows may say "unknown publisher" the first time, as the `.exe` isn't code-signed: **More info → Run anyway**. Or install [AutoHotkey v2](https://www.autohotkey.com) and run `CS2Peek-Macro.ahk` itself.
 
-## License
+</details>
 
-[MIT](LICENSE)
+<details>
+<summary><b>Settings</b></summary>
+
+<br>
+
+Nothing to set. For tinkerers, `%APPDATA%\CS2Peek\macro.ini` takes:
+
+```ini
+[cs2peek]
+teams=both      ; top or bottom: read one team only, twice as fast
+rows=5          ; players per team
+
+[timing]
+overlay=600     ; ms to wait for the Steam overlay; raise it if a profile is missed
+```
+
+</details>
+
+<br>
+
+<div align="center"><sub>MIT · made for <a href="https://cs2peek.com">cs2peek.com</a></sub></div>

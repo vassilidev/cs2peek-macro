@@ -1,10 +1,12 @@
-# A tag (v1.0.0) builds CS2Peek-Macro.exe from CS2Peek-Macro.ahk on GitHub's machines and publishes it with its
-# SHA-256 and a signed build provenance: anyone can check the .exe came from this exact source.
-name: Release
+# Every push checks and builds CS2Peek-Macro.exe from CS2Peek-Macro.ahk on GitHub's machines. A tag (v1.1.0) also
+# publishes it with its SHA-256 and a signed build provenance: anyone can check the .exe came from this exact source.
+name: Build
 
 on:
   push:
+    branches: [main]
     tags: ["v*"]
+  pull_request:
 
 permissions:
   contents: write
@@ -30,6 +32,13 @@ jobs:
             Expand-Archive "$($t.dir).zip" -DestinationPath $t.dir
           }
 
+      - name: Check the script
+        shell: pwsh
+        run: |
+          $p = Start-Process -Wait -PassThru -FilePath ahk\AutoHotkey64.exe -ArgumentList '/ErrorStdOut /Validate CS2Peek-Macro.ahk' -RedirectStandardOutput check.txt
+          Get-Content check.txt
+          if ($p.ExitCode -ne 0) { throw "CS2Peek-Macro.ahk has an error" }
+
       - name: Build
         shell: pwsh
         run: |
@@ -39,10 +48,12 @@ jobs:
           Get-Content SHA256SUMS.txt
 
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: startsWith(github.ref, 'refs/tags/v')
         with:
           subject-path: CS2Peek-Macro.exe
 
       - name: Publish
+        if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
