@@ -4,6 +4,8 @@
 ; to cs2peek.com.
 #Requires AutoHotkey v2.0
 #SingleInstance Force
+; Warnings to the console, never as a dialog (the build checks the script with no one to click).
+#Warn All, StdOut
 ; Windows' own text recognition (Descolada's OCR library, MIT): finds the scoreboard's names and the card's Profile word.
 #Include Lib\OCR.ahk
 ;@Ahk2Exe-SetName CS2Peek Macro
