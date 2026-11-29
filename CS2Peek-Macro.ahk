@@ -358,11 +358,36 @@ VideoSettings() {
 ; scales with the height and stays centred, so they fit any resolution, 16:9 or 4:3, stretched or not.
 Game() {
     WinGetClientPos &x, &y, &w, &h, "ahk_exe cs2.exe"
-    return { x: x, y: y, w: w, h: h }
+    return { x: x, y: y, w: w, h: h, k: 1 }
+}
+
+; 4:3 stretched on a wider screen: CS2 draws its 1280x960 across the whole window, so x positions spread wider than the
+; height says (k). The built-in positions are in CS2's own pixels and need it; learned ones were clicked on this screen.
+Stretch(g) {
+    res := RenderSize()
+    if !res
+        return 1
+    k := (g.w / g.h) / (res.w / res.h)
+    return Abs(k - 1) > 0.02 ? k : 1
+}
+
+; CS2's resolution, from the video settings Steam keeps for the connected account.
+RenderSize() {
+    try steam := RegRead("HKCU\Software\Valve\Steam", "SteamPath")
+    catch
+        return ""
+    account := RegExMatch(Setting("cs2peek", "key"), "^(7656119\d{10})", &m) ? m[1] - 76561197960265728 : 0
+    f := StrReplace(steam, "/", "\") "\userdata\" account "\730\local\cfg\cs2_video.txt"
+    if !FileExist(f)
+        return ""
+    text := FileRead(f)
+    if RegExMatch(text, '"setting\.defaultres"\s+"(\d+)"', &w) && RegExMatch(text, '"setting\.defaultresheight"\s+"(\d+)"', &h)
+        return { w: Integer(w[1]), h: Integer(h[1]) }
+    return ""
 }
 
 ClickAt(g, fx, fy, button := "Left") {
-    x := Round(g.x + g.w / 2 + fx * g.h), y := Round(g.y + fy * g.h)
+    x := Round(g.x + g.w / 2 + fx * g.h * g.k), y := Round(g.y + fy * g.h)
     Click x, y, button
     return x "," y
 }
@@ -419,6 +444,8 @@ Record() {
 ; The Steam profile link of each scoreboard row, in order; "-" for a row without one (a bot, an empty slot).
 Profiles() {
     g := Game()
+    if Setting("screen", "top") = ""
+        g.k := Stretch(g)
     p := Map()
     for k in ["x", "menuX", "menuY", "urlX", "urlY", "copyMenu", "copyX", "copyY", "top", "step", "bottom"]
         p[k] := Float(Setting("screen", k, DEFAULTS[k]))
@@ -428,7 +455,7 @@ Profiles() {
     rows := Integer(Setting("cs2peek", "rows", 5))
     teams := Setting("cs2peek", "teams", "both")
     starts := teams = "top" ? [p["top"]] : teams = "bottom" ? [p["bottom"]] : [p["top"], p["bottom"]]
-    Trace("Reading, CS2 " g.w "x" g.h " at " g.x "," g.y)
+    Trace("Reading, CS2 " g.w "x" g.h " at " g.x "," g.y ", " (Setting("screen", "top") = "" ? "built-in positions, stretch " Round(g.k, 3) : "learned positions"))
     links := []
     for y0 in starts {
         loop rows {
