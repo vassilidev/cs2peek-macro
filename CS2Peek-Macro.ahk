@@ -7,10 +7,10 @@
 ;@Ahk2Exe-SetName CS2Peek Macro
 ;@Ahk2Exe-SetDescription CS2Peek Macro
 ;@Ahk2Exe-SetCopyright MIT License
-;@Ahk2Exe-SetVersion 1.2.1
+;@Ahk2Exe-SetVersion 1.2.2
 ;@Ahk2Exe-SetMainIcon cs2peek.ico
 
-VERSION := "1.2.1"
+VERSION := "1.2.2"
 SITE := "https://cs2peek.com"
 KEY_RE := "^7656119\d{10}\.[\w-]{22}$"
 DirCreate A_AppData "\CS2Peek"
@@ -55,8 +55,9 @@ lastRun := win.Add("Text", "xm y+8 w420 c666666", "")
 withWindows := win.Add("Checkbox", "xm y+12", "Open with Windows, in the tray next to the clock")
 withWindows.Value := FileExist(STARTUP) ? 1 : 0
 withWindows.OnEvent("Click", (ctrl, *) => OpenWithWindows(ctrl.Value))
-footer := win.Add("Link", "xm y+16", '<a href="https://cs2peek.com/live">Your lobby</a>     <a href="https://github.com/vassilidev/cs2peek-macro">How it works</a>     <a id="log">Debug log</a>     v' VERSION)
-footer.OnEvent("Click", (ctrl, id, href) => id = "log" ? OpenLog() : Run(href))
+footer := win.Add("Link", "xm y+16", '<a href="https://cs2peek.com/live">Your lobby</a>     <a href="https://github.com/vassilidev/cs2peek-macro">How it works</a>     <a id="log">Debug log</a>     <a id="update">Check for updates</a>')
+footer.OnEvent("Click", (ctrl, id, href) => id = "log" ? OpenLog() : id = "update" ? Update(true) : Run(href))
+updateInfo := win.Add("Text", "xm y+6 w420 c999999", "v" VERSION)
 win.OnEvent("Close", (*) => (win.Hide(), TrayTip("Still here, next to the clock. F8 in a CS2 warm-up.", "CS2Peek Macro")))
 
 ; In game: one line near the bottom of the screen that clicks go through.
@@ -119,26 +120,32 @@ OpenWithWindows(on) {
     withWindows.Value := on ? 1 : 0
 }
 
-; A newer release on GitHub replaces this .exe once its SHA-256 matches the release's list, then restarts it. Settings
-; live in AppData, so nothing is lost.
-Update() {
-    if !A_IsCompiled || WinActive("ahk_exe cs2.exe")
-        return
+; A newer release on GitHub replaces this .exe once its SHA-256 matches the release's list, then restarts it: at start,
+; every 6 hours and on "Check for updates". Settings live in AppData, so nothing is lost.
+Update(manual := false) {
+    if !A_IsCompiled
+        return manual ? Note("This is the .ahk: get the new version from GitHub.") : ""
+    if busy
+        return SetTimer(Update, -60000)
+    SetTimer Update, -21600000
     try FileDelete A_ScriptFullPath ".old"
     try {
-        latest := RegExMatch(Http("GET", "https://api.github.com/repos/vassilidev/cs2peek-macro/releases/latest").ResponseText, '"tag_name":\s*"v([\d.]+)"', &t) ? t[1] : ""
-        if latest = "" || VerCompare(latest, VERSION) <= 0
-            return
+        Note("Checking for updates…")
+        res := Http("GET", "https://api.github.com/repos/vassilidev/cs2peek-macro/releases/latest")
+        if !RegExMatch(res.ResponseText, '"tag_name":\s*"v([\d.]+)"', &t)
+            throw Error("GitHub answered " res.Status)
+        latest := t[1]
+        if VerCompare(latest, VERSION) <= 0
+            return Note("v" VERSION ", up to date.")
         base := "https://github.com/vassilidev/cs2peek-macro/releases/download/v" latest
         if !RegExMatch(Http("GET", base "/SHA256SUMS.txt").ResponseText, "m)^([0-9a-f]{64})\s+CS2Peek-Macro\.exe", &sum)
-            return
-        lastRun.Text := "Updating to v" latest "…"
+            throw Error("no SHA-256 on the v" latest " release")
+        Note("Updating to v" latest "…")
         tmp := A_Temp "\CS2Peek-Macro-" latest ".exe"
         Download base "/CS2Peek-Macro.exe", tmp
         if Sha256(tmp) != sum[1] {
             FileDelete tmp
-            lastRun.Text := ""
-            return Trace("Update to v" latest " skipped: its SHA-256 doesn't match the release")
+            throw Error("the v" latest " download doesn't match its SHA-256")
         }
         ; A running .exe can be renamed, not overwritten.
         FileMove A_ScriptFullPath, A_ScriptFullPath ".old"
@@ -147,10 +154,12 @@ Update() {
         Run '"' A_ScriptFullPath '"'
         ExitApp
     } catch as e {
-        lastRun.Text := ""
-        Trace("Update check failed: " e.Message)
+        Trace("Update failed: " e.Message)
+        Note("Couldn't update (" e.Message "). Download it again from cs2peek.com/bot.")
     }
 }
+
+Note(text) => updateInfo.Text := text
 
 Sha256(path) {
     out := A_Temp "\cs2peek-sha256.txt"
