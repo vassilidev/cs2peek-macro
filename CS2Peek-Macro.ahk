@@ -7,15 +7,18 @@
 ;@Ahk2Exe-SetName CS2Peek Macro
 ;@Ahk2Exe-SetDescription CS2Peek Macro
 ;@Ahk2Exe-SetCopyright MIT License
-;@Ahk2Exe-SetVersion 1.7.0
+;@Ahk2Exe-SetVersion 1.8.0
 ;@Ahk2Exe-SetMainIcon cs2peek.ico
 
-VERSION := "1.7.0"
+VERSION := "1.8.0"
 SITE := "https://cs2peek.com"
 KEY_RE := "^7656119\d{10}\.[\w-]{22}$"
 DirCreate A_AppData "\CS2Peek"
 INI := A_AppData "\CS2Peek\macro.ini"
 LOGFILE := A_AppData "\CS2Peek\debug.log"
+; A screenshot at each step of the last run, learning or debug session: Debug, shots.
+SHOTS := A_AppData "\CS2Peek\shots"
+shotCount := 0
 STARTUP := A_Startup "\CS2Peek Macro.lnk"
 ; CS2's scoreboard and the Steam overlay, measured on real screenshots (1280x960): the card a click opens is centred on
 ; the click, with Profile 129 px left of it and 66 px below; rows are 23 px apart. Kept relative to the game like learned
@@ -67,8 +70,8 @@ lastRun := win.Add("Text", "xm y+8 w420 c666666", "")
 withWindows := win.Add("Checkbox", "xm y+12", "Open with Windows, in the tray next to the clock")
 withWindows.Value := FileExist(STARTUP) ? 1 : 0
 withWindows.OnEvent("Click", (ctrl, *) => OpenWithWindows(ctrl.Value))
-footer := win.Add("Link", "xm y+16", '<a href="https://cs2peek.com/live">Your lobby</a>     <a href="https://github.com/vassilidev/cs2peek-macro">How it works</a>     <a id="update">Check for updates</a>     Debug: <a id="debug">session</a> · <a id="log">log</a>')
-footer.OnEvent("Click", (ctrl, id, href) => id = "log" ? OpenLog() : id = "update" ? Update(true) : id = "debug" ? DebugSession() : Run(href))
+footer := win.Add("Link", "xm y+16", '<a href="https://cs2peek.com/live">Your lobby</a>     <a href="https://github.com/vassilidev/cs2peek-macro">How it works</a>     <a id="update">Check for updates</a>     Debug: <a id="debug">session</a> · <a id="log">log</a> · <a id="shots">shots</a>')
+footer.OnEvent("Click", (ctrl, id, href) => id = "log" ? OpenLog() : id = "update" ? Update(true) : id = "debug" ? DebugSession() : id = "shots" ? OpenShots() : Run(href))
 updateInfo := win.Add("Text", "xm y+6 w420 c999999", "v" VERSION)
 win.OnEvent("Close", (*) => (win.Hide(), TrayTip("Still here, next to the clock. F8 in a CS2 warm-up.", "CS2Peek Macro")))
 
@@ -190,6 +193,48 @@ Trace(text) {
     try FileAppend FormatTime(, "HH:mm:ss") "  " text "`n", LOGFILE, "UTF-8"
 }
 
+OpenShots() {
+    DirCreate SHOTS
+    Run SHOTS
+}
+
+ShotsReset() {
+    global shotCount := 0
+    try DirDelete SHOTS, true
+    DirCreate SHOTS
+}
+
+; The whole screen as a JPEG in the shots folder, named after the step, and its name in the log.
+Shot(name) {
+    static token := 0
+    global shotCount
+    if !token {
+        DllCall("LoadLibrary", "Str", "gdiplus", "Ptr")
+        si := Buffer(24, 0)
+        NumPut("UInt", 1, si)
+        DllCall("gdiplus\GdiplusStartup", "Ptr*", &token, "Ptr", si, "Ptr", 0)
+    }
+    shotCount += 1
+    file := Format("{:03}", shotCount) "-" name ".jpg"
+    w := A_ScreenWidth, h := A_ScreenHeight
+    sdc := DllCall("GetDC", "Ptr", 0, "Ptr")
+    mdc := DllCall("CreateCompatibleDC", "Ptr", sdc, "Ptr")
+    hbm := DllCall("CreateCompatibleBitmap", "Ptr", sdc, "Int", w, "Int", h, "Ptr")
+    old := DllCall("SelectObject", "Ptr", mdc, "Ptr", hbm, "Ptr")
+    DllCall("BitBlt", "Ptr", mdc, "Int", 0, "Int", 0, "Int", w, "Int", h, "Ptr", sdc, "Int", 0, "Int", 0, "UInt", 0x40CC0020)
+    DllCall("SelectObject", "Ptr", mdc, "Ptr", old)
+    bmp := 0
+    DllCall("gdiplus\GdipCreateBitmapFromHBITMAP", "Ptr", hbm, "Ptr", 0, "Ptr*", &bmp)
+    clsid := Buffer(16)
+    DllCall("ole32\CLSIDFromString", "Str", "{557CF401-1A04-11D3-9A73-0000F81EF32E}", "Ptr", clsid)
+    DllCall("gdiplus\GdipSaveImageToFile", "Ptr", bmp, "Str", SHOTS "\" file, "Ptr", clsid, "Ptr", 0)
+    DllCall("gdiplus\GdipDisposeImage", "Ptr", bmp)
+    DllCall("DeleteObject", "Ptr", hbm)
+    DllCall("DeleteDC", "Ptr", mdc)
+    DllCall("ReleaseDC", "Ptr", 0, "Ptr", sdc)
+    Trace("    shot " file)
+}
+
 OpenLog() {
     if !FileExist(LOGFILE)
         FileAppend "CS2Peek Macro " VERSION ": nothing logged yet.`n", LOGFILE, "UTF-8"
@@ -301,6 +346,7 @@ DebugWait() {
 
 DebugRun() {
     global busy := true, stop := false
+    ShotsReset()
     g := Game()
     Trace("=== Debug session, macro " VERSION)
     Trace("Windows " A_ScreenWidth "x" A_ScreenHeight " at " A_ScreenDPI " dpi, CS2 client " g.w "x" g.h " at " g.x "," g.y ", style " Format("0x{:X}", WinGetStyle("ahk_exe cs2.exe")))
@@ -411,6 +457,8 @@ NextClick(g, step, rightOk := false) {
                 KeyWait b
                 SoundBeep 1200, 60
                 Trace(step " -> " b " at " x "," y Format(" (relative {:.5f}, {:.5f})", (x - g.x - g.w / 2) / g.h, (y - g.y) / g.h))
+                Sleep 400
+                Shot("click")
                 return { x: (x - g.x - g.w / 2) / g.h, y: (y - g.y) / g.h, right: b = "RButton" }
             }
         }
@@ -420,6 +468,7 @@ NextClick(g, step, rightOk := false) {
 
 Record() {
     global busy := true, stop := false
+    ShotsReset()
     g := Game()
     Trace("Learning, CS2 " g.w "x" g.h " at " g.x "," g.y ", screen " A_ScreenWidth "x" A_ScreenHeight)
     try {
@@ -477,6 +526,7 @@ Profiles() {
             ; Always the same spot on the name column, so the card opens centred on it.
             rx := Round(g.x + g.w / 2 + CARD_X * g.h * kx), ry := Round(g.y + y * g.h)
             ; An empty slot (5v2, a player gone): no name, nothing to click.
+            Shot("p" links.Length + 1 "-board")
             if !PixelSearch(&nx, &ny, Round(rx - 120 * sx), Round(ry - 7 * s), Round(rx + 40 * sx), Round(ry + 7 * s), 0xFFFFFF, 110) {
                 Send "{Tab up}"
                 Trace("Player " links.Length + 1 ": empty row at " rx "," ry)
@@ -489,6 +539,7 @@ Profiles() {
             Click rx, ry
             row := rx "," ry
             Sleep wait["menu"]
+            Shot("p" links.Length + 1 "-card")
             b := FindProfile(rx, ry, s, sx)
             if !b {
                 Sleep 300
@@ -506,6 +557,7 @@ Profiles() {
             entry := b.x "," b.y
             start := A_TickCount
             copied := CopyUrl(g, p, wait["overlay"])
+            Shot("p" links.Length + 1 "-after")
             Send "{Tab up}"
             Trace("Player " links.Length + 1 ": row " row ", menu " entry ", copied " (copied = "" ? "nothing" : SubStr(copied, 1, 80)) " after " A_TickCount - start " ms")
             ; No profile came up: no overlay to close either.
@@ -550,9 +602,10 @@ CopyUrl(g, p, limit) {
 }
 
 ; The card's Profile button: the first of its row of white icons (Profile, Message, Send, …, Report, 71 and 257 px
-; apart). That row sits lower on the cards of players with a Premier rating, so it is searched below the click.
+; apart). The card opens just right of the cursor (Profile about 60 px right of the click, in the debug sessions) and its
+; row of buttons sits lower on the cards of players with a Premier rating, so it is searched below the click.
 FindProfile(cx, cy, s, sx) {
-    x := cx - 129 * sx, y := cy + 25 * s, bottom := cy + 240 * s
+    x := cx + 60 * sx, y := cy + 25 * s, bottom := cy + 240 * s
     while y < bottom {
         if !PixelSearch(&fx, &fy, Round(x - 8 * sx), Round(y), Round(x + 8 * sx), Round(bottom), 0xFFFFFF, 40)
             return ""
@@ -581,6 +634,7 @@ Lobby() {
     if FileExist(LOGFILE) && FileGetSize(LOGFILE) > 300000
         FileDelete LOGFILE
     global busy := true, stop := false
+    ShotsReset()
     try links := Profiles()
     catch {
         busy := false
