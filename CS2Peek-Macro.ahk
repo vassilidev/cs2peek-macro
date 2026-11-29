@@ -7,10 +7,10 @@
 ;@Ahk2Exe-SetName CS2Peek Macro
 ;@Ahk2Exe-SetDescription CS2Peek Macro
 ;@Ahk2Exe-SetCopyright MIT License
-;@Ahk2Exe-SetVersion 1.4.0
+;@Ahk2Exe-SetVersion 1.5.0
 ;@Ahk2Exe-SetMainIcon cs2peek.ico
 
-VERSION := "1.4.0"
+VERSION := "1.5.0"
 SITE := "https://cs2peek.com"
 KEY_RE := "^7656119\d{10}\.[\w-]{22}$"
 DirCreate A_AppData "\CS2Peek"
@@ -39,6 +39,7 @@ A_IconTip := "CS2Peek Macro: F8 in a CS2 warm-up"
 A_TrayMenu.Delete()
 A_TrayMenu.Add("Open CS2Peek Macro", (*) => win.Show())
 A_TrayMenu.Add("Show me my scoreboard again", (*) => Learn())
+A_TrayMenu.Add("Debug session", (*) => DebugSession())
 A_TrayMenu.Add("Debug log", (*) => OpenLog())
 A_TrayMenu.Add()
 A_TrayMenu.Add("Quit", (*) => ExitApp())
@@ -62,8 +63,8 @@ lastRun := win.Add("Text", "xm y+8 w420 c666666", "")
 withWindows := win.Add("Checkbox", "xm y+12", "Open with Windows, in the tray next to the clock")
 withWindows.Value := FileExist(STARTUP) ? 1 : 0
 withWindows.OnEvent("Click", (ctrl, *) => OpenWithWindows(ctrl.Value))
-footer := win.Add("Link", "xm y+16", '<a href="https://cs2peek.com/live">Your lobby</a>     <a href="https://github.com/vassilidev/cs2peek-macro">How it works</a>     <a id="log">Debug log</a>     <a id="update">Check for updates</a>')
-footer.OnEvent("Click", (ctrl, id, href) => id = "log" ? OpenLog() : id = "update" ? Update(true) : Run(href))
+footer := win.Add("Link", "xm y+16", '<a href="https://cs2peek.com/live">Your lobby</a>     <a href="https://github.com/vassilidev/cs2peek-macro">How it works</a>     <a id="update">Check for updates</a>     Debug: <a id="debug">session</a> · <a id="log">log</a>')
+footer.OnEvent("Click", (ctrl, id, href) => id = "log" ? OpenLog() : id = "update" ? Update(true) : id = "debug" ? DebugSession() : Run(href))
 updateInfo := win.Add("Text", "xm y+6 w420 c999999", "v" VERSION)
 win.OnEvent("Close", (*) => (win.Hide(), TrayTip("Still here, next to the clock. F8 in a CS2 warm-up.", "CS2Peek Macro")))
 
@@ -277,6 +278,82 @@ WaitForGame() {
     Record()
 }
 
+; A guided session for a bug report: it logs this setup (Windows' resolution, the CS2 window, CS2's video settings) and
+; where each card and button really is, clicking names at both ends, on several rows and on the player's own card, with a
+; Steam screenshot (F12) of each card. Then Debug log.
+DebugSession() {
+    if MsgBox("In CS2, in a match with other real players: follow the steps at the bottom of the screen (13 clicks). Each click beeps, Esc stops. It also takes a Steam screenshot (F12) of each card.`n`nThen open Debug log in this window and send it, with the screenshots if you can.", "Debug session", "OKCancel Iconi") != "OK"
+        return
+    win.Hide()
+    SetTimer DebugWait, 250
+}
+
+DebugWait() {
+    if !WinActive("ahk_exe cs2.exe")
+        return
+    SetTimer DebugWait, 0
+    DebugRun()
+}
+
+DebugRun() {
+    global busy := true, stop := false
+    g := Game()
+    Trace("=== Debug session, macro " VERSION)
+    Trace("Windows " A_ScreenWidth "x" A_ScreenHeight " at " A_ScreenDPI " dpi, CS2 client " g.w "x" g.h " at " g.x "," g.y ", style " Format("0x{:X}", WinGetStyle("ahk_exe cs2.exe")))
+    Trace("CS2 video: " VideoSettings())
+    reopen := "Close the overlay (Shift+Tab), hold Tab, right-click, then "
+    steps := [
+        "Hold Tab, right-click for the mouse, then LEFT-click the START (left end) of the NAME of player 1 of the TOP team",
+        "LEFT-click  Profile  on the card",
+        "LEFT-click the page address at the top of the overlay",
+        reopen "LEFT-click the END (right end) of the NAME of player 1 of the TOP team",
+        "LEFT-click  Profile  on the card",
+        reopen "LEFT-click the NAME of player 5 of the TOP team",
+        "LEFT-click  Profile  on the card",
+        reopen "LEFT-click the NAME of player 1 of the BOTTOM team",
+        "LEFT-click  Profile  on the card",
+        reopen "LEFT-click the NAME of player 5 of the BOTTOM team",
+        "LEFT-click  Profile  on the card",
+        reopen "LEFT-click YOUR own name",
+        "LEFT-click  Profile  on YOUR card",
+    ]
+    try {
+        for i, step in steps {
+            NextClick(g, "Debug " i "/" steps.Length "   " step)
+            if InStr(step, "NAME") || InStr(step, "own name") {
+                Sleep 700
+                Send "{F12}"
+            }
+        }
+    } catch {
+        busy := false
+        Trace("=== Debug session stopped")
+        return Say("Debug session stopped.", 4000)
+    }
+    busy := false
+    Trace("=== Debug session done")
+    Say("Debug session done: open CS2Peek Macro, Debug log, and send it.", 8000)
+}
+
+; CS2's video settings (resolution, fullscreen, aspect) from Steam's userdata, for the debug log.
+VideoSettings() {
+    try steam := RegRead("HKCU\Software\Valve\Steam", "SteamPath")
+    catch
+        return "Steam folder not found"
+    found := ""
+    loop files StrReplace(steam, "/", "\") "\userdata\*", "D" {
+        f := A_LoopFileFullPath "\730\local\cfg\cs2_video.txt"
+        if !FileExist(f)
+            continue
+        text := FileRead(f), out := ""
+        for k in ["defaultres", "defaultresheight", "fullscreen", "nowindowborder", "aspectratiomode"]
+            if RegExMatch(text, '"setting\.' k '"\s+"([^"]*)"', &m)
+                out .= k "=" m[1] " "
+        found .= A_LoopFileName ": " out "; "
+    }
+    return found = "" ? "cs2_video.txt not found" : found
+}
+
 ; Positions are kept relative to the game: x from its centre, y from its top, both in game heights. CS2's interface
 ; scales with the height and stays centred, so they fit any resolution, 16:9 or 4:3, stretched or not.
 Game() {
@@ -304,7 +381,7 @@ NextClick(g, step, rightOk := false) {
                 MouseGetPos &x, &y
                 KeyWait b
                 SoundBeep 1200, 60
-                Trace(step " -> " b " at " x "," y)
+                Trace(step " -> " b " at " x "," y Format(" (relative {:.5f}, {:.5f})", (x - g.x - g.w / 2) / g.h, (y - g.y) / g.h))
                 return { x: (x - g.x - g.w / 2) / g.h, y: (y - g.y) / g.h, right: b = "RButton" }
             }
         }
