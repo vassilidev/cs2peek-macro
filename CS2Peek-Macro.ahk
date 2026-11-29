@@ -7,14 +7,17 @@
 ;@Ahk2Exe-SetName CS2Peek Macro
 ;@Ahk2Exe-SetDescription CS2Peek Macro
 ;@Ahk2Exe-SetCopyright MIT License
-;@Ahk2Exe-SetVersion 1.1.0
+;@Ahk2Exe-SetVersion 1.1.1
 ;@Ahk2Exe-SetMainIcon cs2peek.ico
 
-VERSION := "1.1.0"
+VERSION := "1.1.1"
 SITE := "https://cs2peek.com"
 KEY_RE := "^7656119\d{10}\.[\w-]{22}$"
 DirCreate A_AppData "\CS2Peek"
 INI := A_AppData "\CS2Peek\macro.ini"
+LOGFILE := A_AppData "\CS2Peek\debug.log"
+; busy: learning or reading the scoreboard, when Esc stops it.
+busy := false, stop := false
 
 CoordMode "Mouse", "Screen"
 SendMode "Event"
@@ -24,50 +27,58 @@ SetMouseDelay 20
 
 if !A_IsCompiled && FileExist(A_ScriptDir "\cs2peek.ico")
     TraySetIcon A_ScriptDir "\cs2peek.ico"
-A_IconTip := "CS2Peek Macro: press F8 in a CS2 warm-up"
+A_IconTip := "CS2Peek Macro: F8 in a CS2 warm-up"
 A_TrayMenu.Delete()
 A_TrayMenu.Add("Open CS2Peek Macro", (*) => win.Show())
+A_TrayMenu.Add("Show me my scoreboard again", (*) => Learn())
+A_TrayMenu.Add("Debug log", (*) => OpenLog())
+A_TrayMenu.Add()
 A_TrayMenu.Add("Quit", (*) => ExitApp())
 A_TrayMenu.Default := "Open CS2Peek Macro"
 A_TrayMenu.ClickCount := 1
 
-; The window: two steps with a check mark when done, then F8.
+; The window: two steps with a check mark when done, then the keys.
 win := Gui("-MaximizeBox", "CS2Peek Macro")
 win.MarginX := 22, win.MarginY := 18
 win.SetFont("s16 bold", "Segoe UI")
 win.Add("Text", , "CS2Peek Macro")
 win.SetFont("s10 norm")
-win.Add("Text", "w400 c666666", "Press F8 in a CS2 warm-up: your whole lobby on cs2peek.com, every player on the right account, and the game plan in your Steam chat.")
+win.Add("Text", "w420 c666666", "Your whole CS2 lobby on cs2peek.com, every player on the right account, and the game plan in your Steam chat.")
 accountTitle := Step(&accountBtn, &accountInfo, (*) => Connect())
 screenTitle := Step(&screenBtn, &screenInfo, (*) => Learn())
 win.SetFont("s11 bold")
-win.Add("Text", "xm y+16 w400", "3.  In a CS2 warm-up, press F8")
+win.Add("Text", "xm y+16 w420", "3.  In CS2")
 win.SetFont("s10 norm")
-lastRun := win.Add("Text", "xm w400 c666666", "About a second per player.")
-win.Add("Link", "xm y+18", '<a href="https://cs2peek.com/live">Your lobby</a>     <a href="https://github.com/vassilidev/cs2peek-macro">How it works</a>')
-win.OnEvent("Close", (*) => (win.Hide(), TrayTip("Still here, next to the clock. Press F8 in a CS2 warm-up.", "CS2Peek Macro")))
+win.Add("Text", "xm w420", "F8   send your lobby, in warm-up`nF7   show me your scoreboard again`nEsc   stop")
+lastRun := win.Add("Text", "xm y+8 w420 c666666", "")
+footer := win.Add("Link", "xm y+16", '<a href="https://cs2peek.com/live">Your lobby</a>     <a href="https://github.com/vassilidev/cs2peek-macro">How it works</a>     <a id="log">Debug log</a>')
+footer.OnEvent("Click", (ctrl, id, href) => id = "log" ? OpenLog() : Run(href))
+win.OnEvent("Close", (*) => (win.Hide(), TrayTip("Still here, next to the clock. F8 in a CS2 warm-up.", "CS2Peek Macro")))
 
 ; In game: one line near the bottom of the screen that clicks go through.
 banner := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x20")
 banner.BackColor := "10151D"
 banner.MarginX := 18, banner.MarginY := 10
 banner.SetFont("s13 bold cE9A23B", "Segoe UI")
-bannerText := banner.Add("Text", "w760 Center")
+bannerText := banner.Add("Text", "w800 Center")
 
 Refresh()
 win.Show()
 
-#HotIf WinActive("ahk_exe cs2.exe")
+#HotIf busy
+Esc::Stop()
+#HotIf WinActive("ahk_exe cs2.exe") && !busy
 F8::Lobby()
+F7::Record()
 #HotIf
 
 Step(&btn, &info, onClick) {
     win.SetFont("s11 bold")
-    title := win.Add("Text", "xm y+16 w240")
+    title := win.Add("Text", "xm y+16 w260")
     win.SetFont("s10 norm")
     btn := win.Add("Button", "x+10 yp-3 w150 h30")
     btn.OnEvent("Click", onClick)
-    info := win.Add("Text", "xm w400 c666666")
+    info := win.Add("Text", "xm w420 c666666")
     return title
 }
 
@@ -79,10 +90,25 @@ Refresh() {
     learned := Setting("screen", "top") != ""
     screenTitle.Text := (learned ? "✓  " : "2.  ") "Your scoreboard"
     screenBtn.Text := learned ? "Show it again" : "Show me"
-    screenInfo.Text := learned ? "Learned. Show it again if you change resolution or a profile is missed." : "Six clicks in CS2, once, in any match (even practice with bots)."
+    screenInfo.Text := learned ? "Learned. Show it again (F7 in CS2) if you change resolution or a profile is missed." : "Six clicks in CS2, once, in any match (even practice with bots)."
 }
 
 Setting(section, k, default := "") => IniRead(INI, section, k, default)
+
+Stop() {
+    global stop := true
+}
+
+; What the macro saw and did, for a bug report: Debug log in the window or the tray menu.
+Trace(text) {
+    try FileAppend FormatTime(, "HH:mm:ss") "  " text "`n", LOGFILE, "UTF-8"
+}
+
+OpenLog() {
+    if !FileExist(LOGFILE)
+        FileAppend "CS2Peek Macro " VERSION ": nothing logged yet.`n", LOGFILE, "UTF-8"
+    Run LOGFILE
+}
 
 Say(text, ms := 0) {
     bannerText.Value := text
@@ -128,6 +154,7 @@ CheckConnect() {
         return
     SetTimer CheckConnect, 0
     IniWrite m[1], INI, "cs2peek", "key"
+    Trace("Connected " SubStr(m[1], 1, 17))
     Refresh()
     win.Show()
 }
@@ -135,17 +162,17 @@ CheckConnect() {
 Learn() {
     steps := "
     (
-In CS2, in any match (even Play → Practice with bots), you'll click six things. Each click beeps; two beeps when it's done. Esc stops.
+In CS2, in any match (even Play → Practice with bots). Each click you make beeps; two beeps when it's done. Esc stops.
 
-1.  Hold Tab and right-click to get the cursor, then click your own name.
-2.  Click “Steam profile” in the menu: the Steam overlay opens.
-3.  Click the page address at the top of the overlay.
-     No address bar? Right-click the page, then click “Copy Page URL”.
-4.  Close the overlay (Shift+Tab). Hold Tab, right-click, click the 1st player of the top team.
-5.  Click the 2nd player of the top team.
-6.  Click the 1st player of the bottom team.
+1.  Hold Tab, right-click to get the mouse, then LEFT-click your own name.
+2.  LEFT-click “Steam profile” in the menu: the Steam overlay opens.
+3.  LEFT-click the page address at the top of the overlay.
+     No address bar? Right-click the page, then left-click “Copy Page URL”.
+4.  Close the overlay (Shift+Tab). Hold Tab, right-click, LEFT-click the 1st player of the top team.
+5.  LEFT-click the 2nd player of the top team.
+6.  LEFT-click the 1st player of the bottom team.
 
-Click OK, then go to CS2: the steps show at the bottom of the screen.
+Click OK, then go to CS2: each step shows at the bottom of the screen. Later, F7 in CS2 does this again.
     )"
     if MsgBox(steps, "Show me your scoreboard", "OKCancel Iconi") != "OK"
         return
@@ -167,19 +194,27 @@ Game() {
     return { x: x, y: y, w: w, h: h }
 }
 
-ClickAt(g, fx, fy, button := "Left") => Click(Round(g.x + g.w / 2 + fx * g.h), Round(g.y + fy * g.h), button)
+ClickAt(g, fx, fy, button := "Left") {
+    x := Round(g.x + g.w / 2 + fx * g.h), y := Round(g.y + fy * g.h)
+    Click x, y, button
+    return x "," y
+}
 
-; The next left or right click, relative to the game; Esc stops the learning.
-NextClick(g, step) {
+; The next left click, relative to the game. Right clicks open the scoreboard's mouse and don't count, except where a
+; step takes one (rightOk). Esc stops the learning.
+NextClick(g, step, rightOk := false) {
     Say(step)
+    KeyWait "LButton"
+    KeyWait "RButton"
     loop {
-        if GetKeyState("Esc", "P")
+        if stop
             throw Error("stopped")
-        for b in ["LButton", "RButton"] {
+        for b in (rightOk ? ["LButton", "RButton"] : ["LButton"]) {
             if GetKeyState(b, "P") {
                 MouseGetPos &x, &y
                 KeyWait b
                 SoundBeep 1200, 60
+                Trace(step " -> " b " at " x "," y)
                 return { x: (x - g.x - g.w / 2) / g.h, y: (y - g.y) / g.h, right: b = "RButton" }
             }
         }
@@ -188,18 +223,23 @@ NextClick(g, step) {
 }
 
 Record() {
+    global busy := true, stop := false
     g := Game()
+    Trace("Learning, CS2 " g.w "x" g.h " at " g.x "," g.y ", screen " A_ScreenWidth "x" A_ScreenHeight)
     try {
-        me := NextClick(g, "1/6   Hold Tab, right-click for the cursor, then click YOUR name")
-        item := NextClick(g, "2/6   Click  Steam profile  in the menu")
-        url := NextClick(g, "3/6   Click the page address at the top of the overlay   (none? right-click the page)")
-        pick := url.right ? NextClick(g, "3/6   Click  Copy Page URL") : url
-        top := NextClick(g, "4/6   Close the overlay (Shift+Tab), hold Tab, right-click, click the 1st player of the TOP team")
-        second := NextClick(g, "5/6   Click the 2nd player of the TOP team")
-        bottom := NextClick(g, "6/6   Click the 1st player of the BOTTOM team")
+        me := NextClick(g, "1/6   Hold Tab, right-click for the mouse, then LEFT-click YOUR name")
+        item := NextClick(g, "2/6   LEFT-click  Steam profile  in the menu")
+        url := NextClick(g, "3/6   LEFT-click the page address at the top of the overlay   (none? right-click the page)", true)
+        pick := url.right ? NextClick(g, "3/6   LEFT-click  Copy Page URL") : url
+        top := NextClick(g, "4/6   Shift+Tab to close the overlay. Hold Tab, right-click, LEFT-click the 1st player of the TOP team")
+        second := NextClick(g, "5/6   LEFT-click the 2nd player of the TOP team")
+        bottom := NextClick(g, "6/6   LEFT-click the 1st player of the BOTTOM team")
     } catch {
-        return Say("Stopped. Start again from the CS2Peek Macro window.", 4000)
+        busy := false
+        Trace("Learning stopped")
+        return Say("Stopped. F7 to start again.", 4000)
     }
+    busy := false
     for k, v in Map("x", me.x, "menuX", item.x, "menuY", item.y - me.y, "urlX", url.x, "urlY", url.y, "copyMenu", url.right, "copyX", pick.x, "copyY", pick.y, "top", top.y, "step", second.y - top.y, "bottom", bottom.y)
         IniWrite Round(v, 5), INI, "screen", k
     SoundBeep 1500, 80
@@ -220,18 +260,23 @@ Profiles() {
     rows := Integer(Setting("cs2peek", "rows", 5))
     teams := Setting("cs2peek", "teams", "both")
     starts := teams = "top" ? [p["top"]] : teams = "bottom" ? [p["bottom"]] : [p["top"], p["bottom"]]
+    Trace("Reading, CS2 " g.w "x" g.h " at " g.x "," g.y)
     links := []
     for y0 in starts {
         loop rows {
+            if stop {
+                Send "{Tab up}"
+                throw Error("stopped")
+            }
             y := y0 + (A_Index - 1) * p["step"]
-            Say("Reading player " links.Length + 1 " of " starts.Length * rows "…")
+            Say("Reading player " links.Length + 1 " of " starts.Length * rows "…   Esc stops")
             Send "{Tab down}"
             Sleep wait["board"]
             Click "Right"
             Sleep wait["board"]
-            ClickAt(g, p["x"], y)
+            row := ClickAt(g, p["x"], y)
             Sleep wait["menu"]
-            ClickAt(g, p["menuX"], y + p["menuY"])
+            entry := ClickAt(g, p["menuX"], y + p["menuY"])
             Sleep wait["overlay"]
             A_Clipboard := ""
             if p["copyMenu"] {
@@ -243,8 +288,10 @@ Profiles() {
                 Send "^a^c"
             }
             Send "{Tab up}"
+            copied := ClipWait(1) ? A_Clipboard : ""
+            Trace("Player " links.Length + 1 ": row " row ", menu " entry ", copied " (copied = "" ? "nothing" : SubStr(copied, 1, 80)))
             ; No profile came up: no overlay to close either.
-            if !ClipWait(1) || !RegExMatch(A_Clipboard, "steamcommunity\.com/(?:id|profiles)/[\w-]+", &m) {
+            if !RegExMatch(copied, "steamcommunity\.com/(?:id|profiles)/[\w-]+", &m) {
                 links.Push("-")
                 continue
             }
@@ -271,21 +318,32 @@ Lobby() {
         return Say("Connect your account first: open CS2Peek Macro, next to the clock.", 6000)
     if Setting("screen", "top") = ""
         return Record()
-    links := Profiles()
+    if FileExist(LOGFILE) && FileGetSize(LOGFILE) > 300000
+        FileDelete LOGFILE
+    global busy := true, stop := false
+    try links := Profiles()
+    catch {
+        busy := false
+        Trace("Reading stopped")
+        return Say("Stopped.", 3000)
+    }
+    busy := false
     list := "", got := 0
     for l in links {
         list .= (A_Index > 1 ? "," : "") Json(l)
         got += l != "-"
     }
     if !got
-        return Say("No profile came up. Open CS2Peek Macro and show it your scoreboard again.", 8000)
+        return Say("No profile came up. F7 to show me your scoreboard again.", 8000)
     Say("Sending…")
     try {
         req := Http("POST", SITE "/api/lobby/scan", '{"key":' Json(key) ',"links":[' list ']}')
         body := req.ResponseText
     } catch as e {
+        Trace("Send failed: " e.Message)
         return Say("cs2peek.com didn't answer. Press F8 again.", 6000)
     }
+    Trace("Sent " got " profiles, answer " req.Status ": " SubStr(body, 1, 200))
     if RegExMatch(body, '"found":(\d+),"total":(\d+)', &m)
         result := m[1] "/" m[2] " players in your lobby. The game plan is coming in your Steam chat."
     else
