@@ -7,18 +7,25 @@
 ;@Ahk2Exe-SetName CS2Peek Macro
 ;@Ahk2Exe-SetDescription CS2Peek Macro
 ;@Ahk2Exe-SetCopyright MIT License
-;@Ahk2Exe-SetVersion 1.3.2
+;@Ahk2Exe-SetVersion 1.4.0
 ;@Ahk2Exe-SetMainIcon cs2peek.ico
 
-VERSION := "1.3.2"
+VERSION := "1.4.0"
 SITE := "https://cs2peek.com"
 KEY_RE := "^7656119\d{10}\.[\w-]{22}$"
 DirCreate A_AppData "\CS2Peek"
 INI := A_AppData "\CS2Peek\macro.ini"
 LOGFILE := A_AppData "\CS2Peek\debug.log"
 STARTUP := A_Startup "\CS2Peek Macro.lnk"
+; CS2's scoreboard and the Steam overlay, measured on real screenshots (1280x960): the card a click opens is centred on
+; the click, with Profile 129 px left of it and 66 px below; rows are 23 px apart. Kept relative to the game like learned
+; positions, so F8 works without learning; F7 replaces them with the player's own.
+DEFAULTS := Map("x", -0.17708, "menuX", -0.31146, "menuY", 0.06875, "urlX", 0.0625, "urlY", 0.09896, "copyMenu", 0, "copyX", 0.0625, "copyY", 0.09896, "top", 0.38229, "step", 0.02396, "bottom", 0.60625)
 ; busy: learning or reading the scoreboard, when Esc stops it.
 busy := false, stop := false
+; Learnings from before 1.4.0 could come from the player's own card (other buttons): the measured defaults are better.
+if Setting("screen", "top") != "" && Setting("screen", "learnedWith") = ""
+    IniDelete INI, "screen"
 
 CoordMode "Mouse", "Screen"
 SendMode "Event"
@@ -99,9 +106,9 @@ Refresh() {
     accountBtn.Text := linked ? "Reconnect" : "Connect with Steam"
     accountInfo.Text := linked ? "Connected." : "Opens your browser to sign in through Steam, once."
     learned := Setting("screen", "top") != ""
-    screenTitle.Text := (learned ? "✓  " : "2.  ") "Your scoreboard"
+    screenTitle.Text := "✓  Your scoreboard"
     screenBtn.Text := learned ? "Show it again" : "Show me"
-    screenInfo.Text := learned ? "Learned. Show it again (F7 in CS2) if you change resolution or a profile is missed." : "Six clicks in CS2, once, in a match with other real players."
+    screenInfo.Text := learned ? "Learned from your screen. Show it again (F7 in CS2) if you change resolution or a profile is missed." : "Ready as is. If F8 misses profiles, show it your screen: six clicks in a match with other real players (F7 in CS2)."
 }
 
 Setting(section, k, default := "") => IniRead(INI, section, k, default)
@@ -323,6 +330,7 @@ Record() {
         return Say("Stopped. F7 to start again.", 4000)
     }
     busy := false
+    IniWrite VERSION, INI, "screen", "learnedWith"
     for k, v in Map("x", me.x, "menuX", item.x, "menuY", item.y - me.y, "urlX", url.x, "urlY", url.y, "copyMenu", url.right, "copyX", pick.x, "copyY", pick.y, "top", top.y, "step", (fifth.y - top.y) / 4, "bottom", bottom.y)
         IniWrite Round(v, 5), INI, "screen", k
     SoundBeep 1500, 80
@@ -336,9 +344,9 @@ Profiles() {
     g := Game()
     p := Map()
     for k in ["x", "menuX", "menuY", "urlX", "urlY", "copyMenu", "copyX", "copyY", "top", "step", "bottom"]
-        p[k] := Float(Setting("screen", k, 0))
+        p[k] := Float(Setting("screen", k, DEFAULTS[k]))
     wait := Map()
-    for k, d in Map("board", 200, "menu", 350, "overlay", 6000, "close", 600)
+    for k, d in Map("board", 200, "menu", 350, "overlay", 5000, "close", 600)
         wait[k] := Integer(Setting("timing", k, d))
     rows := Integer(Setting("cs2peek", "rows", 5))
     teams := Setting("cs2peek", "teams", "both")
@@ -370,6 +378,9 @@ Profiles() {
                 continue
             }
             links.Push("https://" m[0])
+            ; Each Profile opens a new tab in the overlay's browser: this one is done.
+            Send "^w"
+            Sleep 150
             Send "+{Tab}"
             Sleep wait["close"]
         }
@@ -415,8 +426,6 @@ Lobby() {
     key := Setting("cs2peek", "key")
     if !RegExMatch(key, KEY_RE)
         return Say("Connect your account first: open CS2Peek Macro, next to the clock.", 6000)
-    if Setting("screen", "top") = ""
-        return Record()
     if FileExist(LOGFILE) && FileGetSize(LOGFILE) > 300000
         FileDelete LOGFILE
     global busy := true, stop := false
