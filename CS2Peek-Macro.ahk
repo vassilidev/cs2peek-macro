@@ -11,10 +11,10 @@
 ;@Ahk2Exe-SetName CS2Peek Macro
 ;@Ahk2Exe-SetDescription CS2Peek Macro
 ;@Ahk2Exe-SetCopyright MIT License
-;@Ahk2Exe-SetVersion 1.9.1
+;@Ahk2Exe-SetVersion 1.9.2
 ;@Ahk2Exe-SetMainIcon cs2peek.ico
 
-VERSION := "1.9.1"
+VERSION := "1.9.2"
 SITE := "https://cs2peek.com"
 KEY_RE := "^7656119\d{10}\.[\w-]{22}$"
 DirCreate A_AppData "\CS2Peek"
@@ -550,6 +550,9 @@ Profiles() {
         }
         ; No Profile on the card (a bot, or the card didn't open): next player.
         if !b {
+            ; A card left open would catch the next click: a click on the scoreboard's empty bottom closes it.
+            Click Round(g.x + g.w / 2), Round(g.y + 0.75 * g.h)
+            Sleep 150
             HoldTab(false)
             Trace("Player " n ": row " rx "," ry ", no Profile on the card")
             links.Push("-")
@@ -650,10 +653,11 @@ OcrProfile(cx, cy, s, sx, n := 0) {
     }
     Trace("  card " n " reads: " SubStr(RegExReplace(res.Text, "\s+", " "), 1, 200))
     ; Profile itself first (a Map would sort these).
-    for pair in [["i)^pr[o0]f", 0], ["i)^mes+ag", 71], ["i)^send|^envo", 142], ["i)^rep[o0]r|^signal", 257]] {
+    ; [word, Profile's distance left of it, and above it]: OCR reads Message as "Meesage", Copy Crosshair sits a row lower.
+    for pair in [["i)^pr[o0]f", 0, 0], ["i)^m\S{0,3}s{1,2}a\S?ge|ssage", 71, 0], ["i)^send|^envo", 142, 0], ["i)^rep[o0]r|^signal", 257, 0], ["i)^c[o0]py$", 166, 60]] {
         for word in res.Words {
             if RegExMatch(word.Text, pair[1])
-                return { x: Round(word.x + word.w / 2 - pair[2] * sx), y: Round(word.y + word.h / 2) }
+                return { x: Round(word.x + word.w / 2 - pair[2] * sx), y: Round(word.y + word.h / 2 - pair[3] * s) }
         }
     }
     return ""
