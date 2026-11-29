@@ -1,0 +1,49 @@
+# A tag (v1.0.0) builds CS2Peek-Macro.exe from CS2Peek-Macro.ahk on GitHub's machines and publishes it with its
+# SHA-256 and a signed build provenance: anyone can check the .exe came from this exact source.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Get AutoHotkey and Ahk2Exe (pinned versions, checked hashes)
+        shell: pwsh
+        run: |
+          $tools = @(
+            @{ dir = "ahk"; url = "https://github.com/AutoHotkey/AutoHotkey/releases/download/v2.0.31/AutoHotkey_2.0.31.zip"; sha = "ca1a595aca4528755d8d4cd7fed23d497a37bd9a0b6892072612d68dee1bd00a" },
+            @{ dir = "ahk2exe"; url = "https://github.com/AutoHotkey/Ahk2Exe/releases/download/Ahk2Exe1.1.37.02a2/Ahk2Exe1.1.37.02a2.zip"; sha = "c29b8c3a5124850d79fc9e66e2ca79677c377d7f31631ad3022ba159c5d9e3be" }
+          )
+          foreach ($t in $tools) {
+            Invoke-WebRequest $t.url -OutFile "$($t.dir).zip"
+            if ((Get-FileHash "$($t.dir).zip" -Algorithm SHA256).Hash -ne $t.sha) { throw "Wrong hash for $($t.url)" }
+            Expand-Archive "$($t.dir).zip" -DestinationPath $t.dir
+          }
+
+      - name: Build
+        shell: pwsh
+        run: |
+          Start-Process -Wait -FilePath ahk2exe\Ahk2Exe.exe -ArgumentList '/in CS2Peek-Macro.ahk /out CS2Peek-Macro.exe /base ahk\AutoHotkey64.exe /silent verbose'
+          if (-not (Test-Path CS2Peek-Macro.exe)) { throw "Ahk2Exe made no .exe" }
+          Get-FileHash CS2Peek-Macro.exe, CS2Peek-Macro.ahk -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Out-File SHA256SUMS.txt -Encoding ascii
+          Get-Content SHA256SUMS.txt
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: CS2Peek-Macro.exe
+
+      - name: Publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create $env:GITHUB_REF_NAME CS2Peek-Macro.exe CS2Peek-Macro.ahk SHA256SUMS.txt --title "CS2Peek Macro $env:GITHUB_REF_NAME" --generate-notes
