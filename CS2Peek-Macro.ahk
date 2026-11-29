@@ -7,10 +7,10 @@
 ;@Ahk2Exe-SetName CS2Peek Macro
 ;@Ahk2Exe-SetDescription CS2Peek Macro
 ;@Ahk2Exe-SetCopyright MIT License
-;@Ahk2Exe-SetVersion 1.3.1
+;@Ahk2Exe-SetVersion 1.3.2
 ;@Ahk2Exe-SetMainIcon cs2peek.ico
 
-VERSION := "1.3.1"
+VERSION := "1.3.2"
 SITE := "https://cs2peek.com"
 KEY_RE := "^7656119\d{10}\.[\w-]{22}$"
 DirCreate A_AppData "\CS2Peek"
@@ -101,7 +101,7 @@ Refresh() {
     learned := Setting("screen", "top") != ""
     screenTitle.Text := (learned ? "✓  " : "2.  ") "Your scoreboard"
     screenBtn.Text := learned ? "Show it again" : "Show me"
-    screenInfo.Text := learned ? "Learned. Show it again (F7 in CS2) if you change resolution or a profile is missed." : "Six clicks in CS2, once, in any match (even practice with bots)."
+    screenInfo.Text := learned ? "Learned. Show it again (F7 in CS2) if you change resolution or a profile is missed." : "Six clicks in CS2, once, in a match with other real players."
 }
 
 Setting(section, k, default := "") => IniRead(INI, section, k, default)
@@ -236,10 +236,10 @@ CheckConnect() {
 Learn() {
     steps := "
     (
-In CS2, in any match (even Play → Practice with bots). Each click you make beeps; two beeps when it's done. Esc stops.
+In CS2, in a match with other real players (a community server, Casual, or your next warm-up): it learns on another player's card. Each click you make beeps; two beeps when it's done. Esc stops.
 
-1.  Hold Tab, right-click to get the mouse, then LEFT-click your own name.
-2.  LEFT-click “Steam profile” in the menu: the Steam overlay opens.
+1.  Hold Tab, right-click to get the mouse, then LEFT-click the NAME of another player (not yours): their card opens.
+2.  LEFT-click “Profile” on the card (the first button): the Steam overlay opens.
 3.  LEFT-click the page address at the top of the overlay.
      No address bar? Right-click the page, then left-click “Copy Page URL”.
 4.  Close the overlay (Shift+Tab). Hold Tab, right-click, then LEFT-click the NAME of player 1 of the top team.
@@ -310,8 +310,8 @@ Record() {
     g := Game()
     Trace("Learning, CS2 " g.w "x" g.h " at " g.x "," g.y ", screen " A_ScreenWidth "x" A_ScreenHeight)
     try {
-        me := NextClick(g, "1/6   Hold Tab, right-click for the mouse, then LEFT-click your own name")
-        item := NextClick(g, "2/6   LEFT-click  Steam profile  in the menu")
+        me := NextClick(g, "1/6   Hold Tab, right-click for the mouse, then LEFT-click the NAME of another player`n(not yours: their card is the one to learn)")
+        item := NextClick(g, "2/6   LEFT-click  Profile  on their card (the first button)")
         url := NextClick(g, "3/6   LEFT-click the page address at the top of the overlay`n(no address bar? right-click the page instead)", true)
         pick := url.right ? NextClick(g, "3/6   LEFT-click  Copy Page URL") : url
         top := NextClick(g, "4/6   Close the overlay with Shift+Tab, then hold Tab and right-click`nLEFT-click the NAME of player 1 of the TOP team (the first name at the top)")
