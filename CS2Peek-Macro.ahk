@@ -7,10 +7,10 @@
 ;@Ahk2Exe-SetName CS2Peek Macro
 ;@Ahk2Exe-SetDescription CS2Peek Macro
 ;@Ahk2Exe-SetCopyright MIT License
-;@Ahk2Exe-SetVersion 1.2.0
+;@Ahk2Exe-SetVersion 1.2.1
 ;@Ahk2Exe-SetMainIcon cs2peek.ico
 
-VERSION := "1.2.0"
+VERSION := "1.2.1"
 SITE := "https://cs2peek.com"
 KEY_RE := "^7656119\d{10}\.[\w-]{22}$"
 DirCreate A_AppData "\CS2Peek"
@@ -63,8 +63,9 @@ win.OnEvent("Close", (*) => (win.Hide(), TrayTip("Still here, next to the clock.
 banner := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x20")
 banner.BackColor := "10151D"
 banner.MarginX := 18, banner.MarginY := 10
-banner.SetFont("s13 bold cE9A23B", "Segoe UI")
-bannerText := banner.Add("Text", "w800 Center")
+banner.SetFont("s12 bold cE9A23B", "Segoe UI")
+; Two lines, so no step is cut off.
+bannerText := banner.Add("Text", "w980 r2 Center")
 
 Refresh()
 ; Started with Windows: straight to the tray.
@@ -292,12 +293,12 @@ Record() {
     g := Game()
     Trace("Learning, CS2 " g.w "x" g.h " at " g.x "," g.y ", screen " A_ScreenWidth "x" A_ScreenHeight)
     try {
-        me := NextClick(g, "1/6   Hold Tab, right-click for the mouse, then LEFT-click YOUR name")
+        me := NextClick(g, "1/6   Hold Tab, right-click for the mouse, then LEFT-click your own name")
         item := NextClick(g, "2/6   LEFT-click  Steam profile  in the menu")
-        url := NextClick(g, "3/6   LEFT-click the page address at the top of the overlay   (none? right-click the page)", true)
+        url := NextClick(g, "3/6   LEFT-click the page address at the top of the overlay`n(no address bar? right-click the page instead)", true)
         pick := url.right ? NextClick(g, "3/6   LEFT-click  Copy Page URL") : url
-        top := NextClick(g, "4/6   Shift+Tab to close the overlay. Hold Tab, right-click, LEFT-click the middle of the 1st row of the TOP team")
-        fifth := NextClick(g, "5/6   LEFT-click the 5th (last) player of the TOP team")
+        top := NextClick(g, "4/6   Close the overlay with Shift+Tab, then hold Tab and right-click`nLEFT-click the middle of the 1st row of the TOP team")
+        fifth := NextClick(g, "5/6   LEFT-click the middle of the 5th (last) row of the TOP team")
         bottom := NextClick(g, "6/6   LEFT-click the middle of the 1st row of the BOTTOM team")
     } catch {
         busy := false
