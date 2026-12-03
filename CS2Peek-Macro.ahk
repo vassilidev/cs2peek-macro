@@ -11,10 +11,10 @@
 ;@Ahk2Exe-SetName CS2Peek Macro
 ;@Ahk2Exe-SetDescription CS2Peek Macro
 ;@Ahk2Exe-SetCopyright MIT License
-;@Ahk2Exe-SetVersion 1.10.0
+;@Ahk2Exe-SetVersion 1.11.0
 ;@Ahk2Exe-SetMainIcon cs2peek.ico
 
-VERSION := "1.10.0"
+VERSION := "1.11.0"
 SITE := "https://cs2peek.com"
 KEY_RE := "^7656119\d{10}\.[\w-]{22}$"
 DirCreate A_AppData "\CS2Peek"
@@ -505,8 +505,9 @@ Record() {
     Say("Done!  Press Esc, then F8 in every warm-up.", 6000)
 }
 
-; The Steam profile link of each player on the scoreboard, top team first, with "|" between the teams; "-" for a player
-; whose profile didn't come through (a bot, a card without Profile).
+; The Steam profile link of each enemy, then "|" and the player's own (their teammates aren't opened, the enemies are
+; what counts and it's twice as fast); every player, top team first, when their own row or the line between the teams
+; isn't found. "-" for a player whose profile didn't come through (a bot, a card without Profile).
 Profiles() {
     g := Game()
     kx := Stretch(g)
@@ -522,6 +523,7 @@ Profiles() {
         wait[k] := Integer(Setting("timing", k, d))
     Trace("Reading, CS2 " g.w "x" g.h " at " g.x "," g.y ", stretch " Round(kx, 3))
     rows := ReadRows(g, p, s, sx, kx, wait, &mine)
+    rows := EnemyRows(rows, mine)
     total := 0
     for r in rows
         total += r != "|"
@@ -588,6 +590,28 @@ Profiles() {
     }
     HoldTab(false)
     return links
+}
+
+; The enemy team's rows, then "|" and the player's own row. All the rows when it can't tell which team is theirs.
+EnemyRows(rows, mine) {
+    bar := 0
+    for r in rows
+        if r = "|"
+            bar := A_Index
+    if !mine || !bar {
+        Trace("  your team isn't known: every row is read")
+        return rows
+    }
+    upper := [], lower := [], mineUp := false
+    for r in rows
+        if A_Index < bar
+            upper.Push(r), mineUp := mineUp || r = mine
+        else if A_Index > bar
+            lower.Push(r)
+    enemy := mineUp ? lower : upper
+    Trace("  " enemy.Length " enemies, " (mineUp ? "bottom" : "top") " team; yours is skipped")
+    enemy.Push("|", mine)
+    return enemy
 }
 
 ; The players' rows (screen y), so any team sizes work (1v1, 5v4, 9v9): each row is a band lighter than the panel beside

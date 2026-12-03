@@ -24,7 +24,7 @@ Your whole CS2 lobby on [CS2Peek](https://cs2peek.com), every player on the righ
 
 ## Why
 
-CS2 shows names, and names aren't unique: five Steam accounts are called "Deus Vult". The macro opens each player's Steam profile from the scoreboard, so CS2Peek knows exactly who is in your game, and on which side.
+CS2 shows names, and names aren't unique: five Steam accounts are called "Deus Vult". The macro opens each enemy's Steam profile from the scoreboard, so CS2Peek knows exactly who you're up against. Your own team is skipped: it's twice as fast, and the enemies are what the game plan is about.
 
 ## Safe by design
 
@@ -62,12 +62,9 @@ Windows may say "unknown publisher" the first time, as the `.exe` isn't code-sig
 Nothing to set. For tinkerers, `%APPDATA%\CS2Peek\macro.ini` takes:
 
 ```ini
-[cs2peek]
-teams=both      ; top or bottom: read one team only, twice as fast
-rows=5          ; players per team
-
 [timing]
-overlay=600     ; ms to wait for the Steam overlay; raise it if a profile is missed
+board=200       ; ms for the scoreboard to show
+overlay=5000    ; ms to wait for a profile to open in the Steam overlay; raise it if one is missed
 ```
 
 </details>
